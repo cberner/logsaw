@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+  push: # required for actions/cache to work
+    branches:
+      - master
+
+jobs:
+  ci:
+    strategy:
+      matrix:
+        os: ["ubuntu-latest"]
+
+    runs-on: ${{ matrix.os }}
+
+    env:
+      RUSTFLAGS: --deny warnings
+      # Nothing reuses the incremental compilation caches: they are not saved between runs, so
+      # producing them is pure overhead
+      CARGO_INCREMENTAL: 0
+      CARGO_DENY_VERSION: "0.22.3"
+      JUST_VERSION: "1.59.0"
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        run: |
+            rustup component add rustfmt
+            rustup component add clippy
+
+      # Kept out of the build cache below, and keyed on the pinned versions alone, so that a
+      # dependency change does not rebuild all three from source
+      - name: Cache tools
+        id: tool-cache
+        uses: actions/cache@v5
+        with:
+            path: |
+                ~/.cargo/bin/cargo-deny
+                ~/.cargo/bin/cargo-deny.exe
+                ~/.cargo/bin/just
+                ~/.cargo/bin/just.exe
+            key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ env.CARGO_DENY_VERSION }}-${{ env.JUST_VERSION }}
+
+      - name: Cache
+        id: rust-cache
+        uses: actions/cache@v5
+        with:
+            path: |
+                ~/.cargo/registry/index/
+                ~/.cargo/registry/cache/
+                ~/.cargo/git/db/
+                target/.rustc_info.json
+                target/debug/.fingerprint/
+                target/debug/build/
+                target/debug/deps/
+            # No restore-keys fallback: restoring an older cache would carry its stale artifacts
+            # forward into every cache saved after it
+            key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Cargo.toml', 'Cargo.lock', '.github/workflows/*.yml', 'rust-toolchain') }}
+
+      - name: Non ASCII characters
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+            if grep -P -n "[^\x00-\x7F]" -r --include="*.rs" --include="*.toml" .; then
+            echo "Non-ASCII characters detected"
+            exit 1
+            fi
+
+      - name: Install cargo-deny
+        if: steps.tool-cache.outputs.cache-hit != 'true'
+        run: cargo install --force --version ${{ env.CARGO_DENY_VERSION }} cargo-deny --locked
+
+      - name: Install just
+        if: steps.tool-cache.outputs.cache-hit != 'true'
+        run: cargo install --force --version ${{ env.JUST_VERSION }} just --locked
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (default features)
+        run: cargo clippy --all --all-targets -- -Dwarnings
+
+      - name: Tests
+        run: just test_no_sandbox
