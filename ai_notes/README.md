@@ -1,0 +1,1 @@
+This folder is for AI coding agent generated notes
