@@ -1,0 +1,10 @@
+[package]
+name = "logsaw"
+readme = "README.md"
+version = "0.0.0"
+license = "MIT OR Apache-2.0"
+edition = "2024"
+repository = "https://github.com/cberner/logsaw"
+authors = ["Christopher Berner <me@cberner.com>"]
+
+[dependencies]
