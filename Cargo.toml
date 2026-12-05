@@ -1,5 +1,6 @@
 [package]
 name = "logsaw"
+description = "Log analysis tool"
 readme = "README.md"
 version = "0.0.0"
 license = "MIT OR Apache-2.0"
