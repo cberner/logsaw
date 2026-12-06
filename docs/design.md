@@ -41,6 +41,13 @@ by each source.
 With no arguments promotes the temporary state files. Optionally a source(s) may be specified
 to limit the update to those files. Optionally, an explicit position string for a source may be specified.
 
+### logsaw init
+
+Initializes an empty directory (hidden files/subdirectories are ok) with the structure of a
+logsaw config/state directory. It also populates the directory with helper scripts to safely
+execute Codex as the AI security analyst. The helper script is described in more detail in
+[codex_helper.md](./codex_helper.md).
+
 
 ## Configuration
 
