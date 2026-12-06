@@ -1,5 +1,7 @@
+mod auditd;
 mod journalctl;
 mod logfile;
+mod time;
 
 use anyhow::Result;
 use serde::Deserialize;
@@ -26,6 +28,7 @@ pub trait Source {
 pub enum SourceConfig {
     Logfile(logfile::Config),
     Journalctl(journalctl::Config),
+    Auditd(auditd::Config),
 }
 
 #[derive(Deserialize)]
@@ -33,6 +36,7 @@ pub enum SourceConfig {
 enum SourceType {
     Logfile,
     Journalctl,
+    Auditd,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +55,7 @@ impl TryFrom<RawSourceConfig> for SourceConfig {
         Ok(match raw.source_type {
             SourceType::Logfile => Self::Logfile(Deserialize::deserialize(config)?),
             SourceType::Journalctl => Self::Journalctl(Deserialize::deserialize(config)?),
+            SourceType::Auditd => Self::Auditd(Deserialize::deserialize(config)?),
         })
     }
 }
@@ -60,6 +65,7 @@ impl SourceConfig {
         Ok(match self {
             Self::Logfile(config) => Box::new(logfile::Logfile::new(config)?),
             Self::Journalctl(config) => Box::new(journalctl::Journalctl::new(config)?),
+            Self::Auditd(config) => Box::new(auditd::Auditd::new(config)?),
         })
     }
 }

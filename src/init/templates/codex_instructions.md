@@ -92,6 +92,13 @@ match = ['sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+)
   identifier and message. Anchor the unit and the uid, as in
   `'^\S+ ssh\.service 0 sshd\[\d+\]: Accepted publickey '`, so that a process of another unit
   or user cannot imitate the event.
+* An event of an `auditd` source joins the records of one audit event:
+  `<time> <serial>: type=<type> <fields> | type=<type> <fields> ...`. The kernel writes untrusted
+  values, such as names, paths and command lines, in hex when they contain a space or a quote, so
+  they cannot imitate another field or record. Use `[^|]*` to stay within one record, as in
+  `'^\S+ \d+: type=SYSCALL [^|]* exe="/usr/sbin/cron" [^|]*key="exec" '`, and do not let a
+  pattern for one record match fields of another. Hex values such as `proctitle` are not decoded:
+  decode them yourself, for example with `xxd -r -p`, when you triage an event.
 * Do not use `[thresholds]`. They are not supported yet.
 
 ## When you are done

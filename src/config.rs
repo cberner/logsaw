@@ -157,8 +157,9 @@ mod tests {
     }
 
     #[test]
-    fn loads_journalctl_source_with_optional_config() {
+    fn loads_sources_with_optional_config() {
         let dir = config_dir(&[
+            ("sources/audit.toml", "source_type = \"auditd\"\n"),
             ("sources/journal.toml", "source_type = \"journalctl\"\n"),
             (
                 "sources/ssh.toml",
@@ -172,7 +173,7 @@ mod tests {
 
         assert_eq!(
             config.sources.keys().collect::<Vec<_>>(),
-            ["journal", "ssh"]
+            ["audit", "journal", "ssh"]
         );
     }
 

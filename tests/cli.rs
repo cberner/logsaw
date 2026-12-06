@@ -229,3 +229,57 @@ fn run_fails_when_journalctl_fails() {
     assert!(stderr.contains("No journal files were found."), "{stderr}");
     assert!(stderr.contains("journalctl failed"), "{stderr}");
 }
+
+#[test]
+fn run_groups_audit_records_across_rotated_files() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/audit.toml",
+        "source_type = \"auditd\"\n\n[config]\nfile_pattern = \"audit/audit.log*\"\n",
+    );
+    write(
+        &dir,
+        "expected/cron.toml",
+        "id = \"cron-exec\"\n\
+         source = \"audit\"\n\
+         reason = \"Scheduled jobs\"\n\
+         match = ['^\\S+ \\d+: type=SYSCALL [^|]* exe=\"/usr/sbin/cron\" key=\"exec\" \\| ']\n",
+    );
+    // The first event is split between the rotated file and the current one
+    write(
+        &dir,
+        "audit/audit.log.1",
+        "type=SYSCALL msg=audit(1796519821.243:100): syscall=59 uid=0 exe=\"/usr/sbin/cron\" key=\"exec\"\n",
+    );
+    write(
+        &dir,
+        "audit/audit.log",
+        "type=EXECVE msg=audit(1796519821.243:100): argc=1 a0=\"cron\"\n\
+         type=EOE msg=audit(1796519821.243:100): \n\
+         type=SYSCALL msg=audit(1796519822.001:101): syscall=59 uid=1000 exe=\"/usr/bin/curl\" key=\"exec\"\n\
+         type=EXECVE msg=audit(1796519822.001:101): argc=2 a0=\"curl\" a1=\"http://203.0.113.9/x\"\n\
+         type=EOE msg=audit(1796519822.001:101): \n",
+    );
+    let rotated = fs::File::options()
+        .write(true)
+        .open(dir.path().join("audit/audit.log.1"))
+        .unwrap();
+    rotated
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .unwrap();
+
+    let output = logsaw(&dir, &["run"]);
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("output/output.txt")).unwrap(),
+        "=== audit: unexpected events ===\n\
+         2026-12-06T01:17:02.001Z 101: type=SYSCALL syscall=59 uid=1000 exe=\"/usr/bin/curl\" \
+         key=\"exec\" | type=EXECVE argc=2 a0=\"curl\" a1=\"http://203.0.113.9/x\"\n\
+         \n\
+         === Summary ===\n\
+         audit: 2 events, 1 unexpected\n\
+         \x20 cron-exec: 1 event\n"
+    );
+}

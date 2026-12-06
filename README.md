@@ -92,6 +92,33 @@ another unit or user forged. logsaw needs permission to read the whole journal, 
 through membership of the `systemd-journal` or `adm` group. Otherwise `journalctl` only shows the
 entries of your own user, and says so on the console.
 
+An `auditd` source reads the log files of the Linux audit daemon. Its `[config]` is optional:
+
+```toml
+# sources/audit.toml
+
+source_type = "auditd"
+
+[config]
+# Optional, this is the default
+file_pattern = "/var/log/audit/audit.log*"
+```
+
+The audit log describes one event, such as a system call, with several records that share an id.
+logsaw joins them into one event: the time in UTC, the serial number of the event, and then each
+record with its fields, separated by ` | `. The end-of-event records are left out.
+
+```text
+2026-12-06T01:17:01.243Z 24287: type=SYSCALL syscall=59 uid=0 exe="/usr/bin/cat" key="exec" | type=EXECVE argc=2 a0="cat" a1="/etc/shadow" | type=CWD cwd="/root"
+```
+
+The kernel writes untrusted values, such as names, paths and command lines, in hex when they
+contain a space, a quote or a control character, so they cannot contain ` | ` or imitate another
+field or record. Hex values, such as most `proctitle` fields, are not decoded. Records of remote nodes keep their node,
+as in `2026-12-06T01:17:01.243Z 24287 node=web1: ...`. auditd only lets root read its logs by
+default. To run logsaw as another user, set `log_group` in `/etc/audit/auditd.conf` to a group of
+that user.
+
 ## License
 
 Licensed under either of

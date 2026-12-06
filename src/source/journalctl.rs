@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use super::time::format_time;
 use super::{Event, Events, Source};
 
 #[derive(Debug, Deserialize)]
@@ -138,7 +139,7 @@ fn format_entry(entry: &Map<String, Value>) -> Result<String> {
     let identifier = field(entry, "SYSLOG_IDENTIFIER").or_else(|| field(entry, "_COMM"));
     let mut text = format!(
         "{} {} {} {}",
-        format_time(micros / 1_000_000),
+        format_time(micros / 1_000_000, None),
         unit.as_deref().unwrap_or("-"),
         uid.as_deref().unwrap_or("-"),
         identifier.as_deref().unwrap_or("-"),
@@ -179,39 +180,6 @@ fn field(entry: &Map<String, Value>, name: &str) -> Option<String> {
             .collect::<Option<Vec<_>>>()?;
         Some(values.join("\n"))
     })
-}
-
-/// Formats seconds since the Unix epoch as an RFC 3339 time in UTC.
-fn format_time(seconds: u64) -> String {
-    let days = seconds / 86_400;
-    let time = seconds % 86_400;
-    let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        time / 3600,
-        time % 3600 / 60,
-        time % 60
-    )
-}
-
-/// Converts days since 1970-01-01 to a proleptic Gregorian date, with the algorithm from Howard
-/// Hinnant's "chrono-Compatible Low-Level Date Algorithms".
-fn civil_from_days(days: u64) -> (u64, u64, u64) {
-    let days = days + 719_468;
-    let era = days / 146_097;
-    let day_of_era = days % 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = year_of_era + era * 400 + u64::from(month <= 2);
-    (year, month, day)
 }
 
 #[cfg(test)]
@@ -277,14 +245,6 @@ mod tests {
         let entry = json!({"MESSAGE": "hi"});
 
         assert!(format_entry(entry.as_object().unwrap()).is_err());
-    }
-
-    #[test]
-    fn formats_dates() {
-        assert_eq!(format_time(0), "1970-01-01T00:00:00Z");
-        assert_eq!(format_time(951_782_400), "2000-02-29T00:00:00Z");
-        assert_eq!(format_time(1_798_761_599), "2026-12-31T23:59:59Z");
-        assert_eq!(format_time(4_107_542_400), "2100-03-01T00:00:00Z");
     }
 
     #[test]

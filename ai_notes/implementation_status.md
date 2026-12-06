@@ -11,12 +11,18 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `.gitignore`. A directory further down in a repository is not detected. `--force` skips the
   emptiness check and overwrites the helpers, to update an existing directory. Directories that
   were initialized before the output moved keep a stale `/output.txt` line in `.gitignore`.
-* `sources/*.toml` with `source_type = "logfile"` or `"journalctl"`. `[config]` is optional, and
-  `src/source/mod.rs` converts it per source type, because serde's adjacent tagging requires it.
+* `sources/*.toml` with `source_type = "logfile"`, `"journalctl"` or `"auditd"`. `[config]` is
+  optional, and `src/source/mod.rs` converts it per source type, because serde's adjacent
+  tagging requires it.
 * `journalctl` runs `journalctl --output=json --all` and formats each entry as one line, trusted
   fields first (see the doc comment of `Journalctl`). Without positions it reads the whole
   journal on every run. Positions should use journal cursors (`--after-cursor`). It works in the
   Codex sandbox, since journalctl reads the journal files directly.
+* `auditd` reads the audit log files with `LogFiles` and groups records by `msg=audit(...)` id
+  (and node). An event is complete at its EOE record, or once a record 2 s newer arrives (the
+  same timeout as auparse), or at the end of the input. Events are returned in order of their
+  first record. Hex encoded values, such as `proctitle`, are not decoded: decoding would put
+  attacker chosen spaces into the line and weaken the field boundaries that filters rely on.
 * `expected/*.toml` with `id`, `source`, `reason` and `match`.
 
 ## Not implemented yet
