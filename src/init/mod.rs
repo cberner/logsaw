@@ -1,3 +1,5 @@
+mod discover;
+
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -6,6 +8,8 @@ use anyhow::{Context, Result, ensure};
 
 use crate::config::{FILTERS_DIR, SOURCES_DIR};
 use crate::run::OUTPUT_DIR;
+
+pub use discover::{find_codex, offer as offer_source_discovery};
 
 const HOSTS_DIR: &str = "hosts";
 const REPORTS_DIR: &str = "reports";

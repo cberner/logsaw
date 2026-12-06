@@ -5,6 +5,7 @@ mod run;
 mod source;
 
 use std::env;
+use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -20,7 +21,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Set up the current directory, which must be empty, with the logsaw layout and the
-    /// helpers that run Codex as the security analyst
+    /// helpers that run Codex as the security analyst. If Codex is installed, offer to have it
+    /// propose log sources
     Init {
         /// Also run in a directory that is not empty, such as an existing logsaw directory. This
         /// overwrites the Codex helpers and keeps every other file
@@ -49,7 +51,22 @@ fn execute(command: Command) -> Result<()> {
         Command::Init { force } => {
             init::init(&config_dir, force)?;
             println!("Initialized {}", config_dir.display());
-            println!("Add a log source to sources/ and then run: just run_with_codex");
+            // Only offered interactively, since every proposal needs the user's review
+            let codex = init::find_codex().filter(|_| io::stdin().is_terminal());
+            let added = match codex {
+                Some(codex) => init::offer_source_discovery(
+                    &codex,
+                    &config_dir,
+                    &mut io::stdin().lock(),
+                    &mut io::stdout(),
+                )?,
+                None => 0,
+            };
+            if added == 0 {
+                println!("Add a log source to sources/ and then run: just run_with_codex");
+            } else {
+                println!("Review sources/ and then run: just run_with_codex");
+            }
         }
         Command::Run => println!("{}", run::run(&config_dir)?),
     }
