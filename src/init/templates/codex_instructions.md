@@ -21,10 +21,7 @@ Your working directory is `reports/`, inside the logsaw directory. The paths in 
 instructions are relative to the logsaw directory, which is `..` from where you start:
 
 * `output/output.txt`: written by `logsaw run`. The unexpected events of each source, followed by
-  a summary. Each event is a line `event`, followed by one indented line per value, as
-  `<name>: <value>` for a field and `<name> [metadata]: <value>` for metadata. The summary gives
-  the number of events that each filter matched, the most common values of each named capture
-  group of the filter, and its near misses (see below).
+  a summary.
 * `sources/`: one file per log source. The name of a source is its file name without `.toml`.
 * `expected/`: the expected filters, one per file.
 * `hosts/`: optional notes about the hosts. Each file is named after the host that it describes.
@@ -33,13 +30,21 @@ instructions are relative to the logsaw directory, which is `..` from where you 
 You run in a sandbox. You can only write to `expected/`, `reports/` and `output/`, everything else
 on this machine is read-only, and there is no network access.
 
+## logsaw
+
+`logsaw help` describes the commands of the installed logsaw, and the topics of its guide. Read
+`logsaw help filters`, `logsaw help output` and `logsaw help sources` before you start: they
+describe the format of filters, of the output and of the events of each source type. They are the
+reference for these formats, and take precedence over anything that you remember about logsaw.
+`logsaw run` and `logsaw help` are the only logsaw commands that you need.
+
 ## Running logsaw
 
 Run `logsaw run` from the logsaw directory, for example with `cd .. && logsaw run`. It reads every
 source from the beginning, applies the filters in `expected/`, and replaces `output/output.txt`.
 It only prints the number of unexpected events and the path of the output file. Read the events
 in `output/output.txt`. If logsaw fails, for example because a filter that you wrote does not
-parse, fix the cause and run it again. `logsaw run` is the only logsaw command that you need.
+parse, fix the cause and run it again.
 
 Work in rounds:
 
@@ -65,47 +70,20 @@ plausible, or a new value such as an unfamiliar user or address, deserves an ale
 
 ## Writing filters
 
-```toml
-# expected/sshd-publickey.toml
+Write filters in the format of `logsaw help filters`, one per file in `expected/`.
 
-id = "sshd-publickey"
-source = "auth"
-reason = "Key based logins from the internal network"
-
-[field]
-line = '\w+ +\d+ [\d:]+ \S+ sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+) port \d+ ssh2'
-```
-
-* `id` is unique among all filters, and `source` is the name of the source that the filter
-  applies to.
-* An event consists of **fields**, which say what happened, and **metadata**, which says where
-  and when it was logged. The `[field]` table maps field names, and the `[metadata]` table maps
-  metadata names, to regular expressions in the syntax of the Rust `regex` crate. Each regular
-  expression has to match the whole value, as if it started with `^` and ended with `$`. Nested
-  tables give dotted names: `[field.SYSCALL]` followed by `exe = '...'` matches the field
-  `SYSCALL.exe`.
-* A filter expects an event only if it has a field matcher for every field of the event, every
-  matcher matches every value of its name (a name can occur more than once), and every matcher
-  has a value in the event. Spell out every field, with a regular expression that is as narrow
-  as the routine activity allows. An event with a field that the filter does not list stays
-  unexpected.
-* Put each matcher in the table of its kind, as marked in the output: a matcher in `[field]`
-  never matches metadata of the same name, and the other way around.
-* Metadata needs no matcher, and matches anything without one. Add a metadata matcher when it
-  matters where an event comes from, such as `[metadata]` followed by
-  `path = '/var/log/auth\.log(\.\d+)?'`.
+* A filter has to match every field of the events that it expects. Make each regular expression
+  as narrow as the routine activity allows. A loose filter hides the next attack. Never write a
+  filter in order to silence an event that you would otherwise alert on.
+* Prefer the values that the logging system sets itself, and that a program cannot forge, as
+  `logsaw help sources` describes for each source type. Match those narrowly, so that another
+  program or user cannot imitate the event.
+* Add a metadata matcher when it matters where an event comes from, such as the path of the log
+  file.
+* Capture the parts that vary, such as users and addresses, in named groups, so that the summary
+  counts them.
 * If a filter does not remove the events that you meant it to, look at its near misses in the
-  summary: they list the fields that the filter is missing a matcher for.
-* Make a filter as narrow as the routine activity that it describes. A loose filter hides the
-  next attack. Never write a filter in order to silence an event that you would otherwise alert
-  on.
-* Capture the parts that vary, such as users and addresses, in named groups. They are counted in
-  the summary. A group name can only be used once per filter.
-* An event of a `journalctl` source has the journal's own field names, such as `MESSAGE`,
-  `SYSLOG_IDENTIFIER`, `_UID` and `_SYSTEMD_UNIT`. Any process can log any field whose name does
-  not start with `_`, but journald sets the fields that start with `_` itself. Match the `_`
-  fields that identify the program and user, such as `_SYSTEMD_UNIT`, `_EXE` and `_UID`,
-  narrowly, so that another program or user cannot imitate the event.
+  summary.
 * Do not use `[thresholds]`. They are not supported yet.
 
 ## When you are done

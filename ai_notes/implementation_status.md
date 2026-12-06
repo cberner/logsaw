@@ -19,6 +19,13 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `sources/` only if the user accepts it. The design doc says that `init` offers this when
   `codex` is available; the terminal check and the review of each proposal are not in it. The
   `codex exec` flags duplicate those of the justfile template, so keep the two in step.
+* `logsaw help [filters|output|sources]` (`src/help/`): the reference for the formats, built into
+  the binary so that it matches the installed version. The human asked for it so that the Codex
+  instructions can stay short. Keep the topics current when a format changes; the Codex
+  instructions and the source discovery prompt (which embeds the `sources` topic) should only
+  hold policy, not format details. The README still repeats much of the guide. clap's own `help`
+  subcommand is disabled, and `--help` still prints the usage. Not in the design doc's CLI
+  section.
 * `sources/*.toml` with `source_type = "logfile"` or `"journalctl"`. `[config]` is optional for
   source types that need none (`RawSourceConfig` in `src/source/mod.rs`).
 * `journalctl` runs `journalctl --output=json --all` and keeps journald's field names. Repeated
@@ -64,6 +71,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * `src/filter.rs`: one expected filter. `src/config.rs`: loads and cross-checks a config directory.
 * `src/run.rs`: the `run` command and its report.
 * `src/init/`: the `init` command and its templates.
+* `src/help/`: the `help` command and its topics, one markdown file each.
 
 ## Codex helpers (`src/init/templates/`)
 

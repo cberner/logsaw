@@ -46,6 +46,11 @@ the number matched by each filter, and the most common values of each named capt
 content is untrusted, so none of it is printed to the console. The console only shows the number
 of unexpected events and the path of the output file.
 
+`logsaw help` lists the commands, and `logsaw help <topic>` prints the guide to the format of
+filters (`filters`), of the output (`output`) and of each source type (`sources`), as built into
+the installed version of logsaw. The Codex instructions send Codex there, rather than repeating
+the formats, and source discovery in `init` includes the guide to the source types in its prompt.
+
 ```toml
 # sources/auth.toml
 
