@@ -150,7 +150,7 @@ mod tests {
             assert!(entries(&dir.path().join(name)).is_empty());
         }
         let justfile = fs::read_to_string(dir.path().join("justfile")).unwrap();
-        assert!(justfile.contains("\nrun_with_codex:\n"), "{justfile}");
+        assert!(justfile.contains("\nrun_with_codex "), "{justfile}");
         // Not a git repository
         assert_eq!(gitignore(&dir), "target\n");
     }
