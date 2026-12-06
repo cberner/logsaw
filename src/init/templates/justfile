@@ -9,7 +9,8 @@
 #   and keep the temporary directories read-only.
 # * Web search and ChatGPT apps are turned off, because they do not run in the sandbox.
 # * --ignore-user-config and --ignore-rules keep the MCP servers and the sandbox exemptions of
-#   your own Codex configuration out of this run. To choose a model, add --model.
+#   your own Codex configuration out of this run. To choose a model, add --model. The reasoning
+#   effort is set with model_reasoning_effort.
 # * project_doc_max_bytes=0 stops Codex from loading an AGENTS.md from a directory that it can
 #   write to, so that one run cannot leave instructions for the next.
 
@@ -32,4 +33,5 @@ run_with_codex:
         -c web_search=disabled \
         -c features.apps=false \
         -c project_doc_max_bytes=0 \
+        -c model_reasoning_effort=high \
         - < ../codex_instructions.md
