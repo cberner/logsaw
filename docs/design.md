@@ -13,8 +13,8 @@ tracks the position in each log up to which the user has reviewed and marked.
 
 After initial setup, the workflow of logsaw is roughly:
 1) run logsaw. It resumes from the last position in each log and applies the configured
-   filters. Any lines that do *not* match an "expected" filter are printed to the console.
-2) The user (AI security agent) reviews the printed lines and triages them between
+   filters. Any lines that do *not* match an "expected" filter are written to the output file.
+2) The user (AI security agent) reviews the output lines and triages them between
    1) "expected by rule" in which case the agent should update the filters and then run logsaw again
    2) "expected one-off" if the log line appears to be a one-off, investigate manually until satisfied, and then ignore it
    3) "alert" alert the human by writing a report (e.g. `reports/alert-{date}.md`)
@@ -33,7 +33,7 @@ copies of the state files for each source, which contain the updated position ma
 corresponding to the location in each source that was processed. Optionally, a start and end
 position can be provided for some or all sources.
 
-In addition to unexpected log lines, the run command prints a summary including the number of events matching each filter, and any informational notices such as the number of lines produced
+In addition to unexpected log lines, the run command outputs a summary including the number of events matching each filter, and any informational notices such as the number of lines produced
 by each source.
 
 ### logsaw mark
