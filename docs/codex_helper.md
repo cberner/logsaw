@@ -4,13 +4,10 @@ analyst. These scripts should work as follows to ensure a high level of security
 ## justfile
 
 A justfile is created with a single "run_with_codex" target. This target first runs
-`logsaw run` produces the output, then uses podman to invoke the Codex CLI (copying the
-local credentials to the container) via a script
-
-## sandbox.sh
-
-A shell script that runs a podman container. The container should have no network access,
-read-only access to the current directory where the config is stored, write access to a `reports/` directory and to the `expected/` directory, and no other access which could compromise the host.
+`logsaw run` produces the output, then runs the Codex CLI with a security configuration
+denying network access, allowing only read-only operations, and only allowing writes into the
+`reports/` and `expected/` directories. It also runs a pre-check of `codex sandbox -- true`
+to ensure the sandbox is working, before Codex.
 
 ## Codex instructions
 
