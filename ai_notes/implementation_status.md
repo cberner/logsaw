@@ -7,7 +7,8 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * `logsaw run`, without state: every run reads each source from the beginning. Output goes to
   `output.txt`; the console only gets `run::Status`, which must never carry log content.
 * `logsaw init`: creates the directory layout and the Codex helpers, which are the templates in
-  `src/init/templates/`.
+  `src/init/templates/`. If the directory has a `.git` entry, it adds `/output.txt` to
+  `.gitignore`. A directory further down in a repository is not detected.
 * `sources/*.toml` with `source_type = "logfile"`.
 * `expected/*.toml` with `id`, `source`, `reason` and `match`.
 
