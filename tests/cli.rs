@@ -55,7 +55,7 @@ fn run_uses_configuration_in_current_directory() {
     assert_eq!(
         fs::read_to_string(output_path).unwrap(),
         "=== auth: unexpected events ===\n\
-         Dec  6 01:20:13 host sshd[4250]: Invalid user admin from 203.0.113.9 port 51822\n\
+         logs/auth.log: Dec  6 01:20:13 host sshd[4250]: Invalid user admin from 203.0.113.9 port 51822\n\
          \n\
          === Summary ===\n\
          auth: 2 events, 1 unexpected\n\

@@ -57,10 +57,11 @@ match = ['sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from 10\.']
 ```
 
 * The name of a source is the name of its file, without the `.toml` extension.
-* A `logfile` source produces one event per line. Matching files are read least recently
-  modified first, and files ending in `.gz` are decompressed.
+* A `logfile` source produces one event per line, prefixed with the path of its file:
+  `/var/log/auth.log.1: Dec  6 01:17:01 host CRON[4242]: ...`. Matching files are read least
+  recently modified first, and files ending in `.gz` are decompressed.
 * An event is expected if any regex in the `match` list of any filter of its source matches it.
-  Regexes are not anchored, and are matched against the whole line.
+  Regexes are not anchored, and are matched against the whole event, including any prefix.
 
 A `journalctl` source reads the systemd journal with `journalctl`. Its `[config]` is optional:
 

@@ -221,9 +221,11 @@ mod tests {
         );
     }
 
+    /// Returns the output, with the directory removed from the paths of the log files.
     fn run_to_string(dir: &TempDir) -> String {
         let status = run(dir.path()).unwrap();
-        fs::read_to_string(status.output_path).unwrap()
+        let output = fs::read_to_string(status.output_path).unwrap();
+        output.replace(&format!("{}/", dir.path().display()), "")
     }
 
     #[test]
@@ -246,7 +248,7 @@ mod tests {
             "id = \"ssh-publickey\"\n\
              source = \"auth\"\n\
              reason = \"Key based logins from the internal network\"\n\
-             match = ['^sshd: Accepted publickey for (?P<user>\\w+) from (?P<ip>10\\.[\\d.]+)$']\n",
+             match = ['\\.log: sshd: Accepted publickey for (?P<user>\\w+) from (?P<ip>10\\.[\\d.]+)$']\n",
         );
         write(
             &dir,
@@ -254,7 +256,7 @@ mod tests {
             "id = \"cron-session\"\n\
              source = \"auth\"\n\
              reason = \"Scheduled jobs\"\n\
-             match = ['^CRON: session (opened|closed) for user root$']\n",
+             match = ['\\.log: CRON: session (opened|closed) for user root$']\n",
         );
         write(
             &dir,
@@ -262,14 +264,14 @@ mod tests {
             "id = \"web-index\"\n\
              source = \"web\"\n\
              reason = \"Public page\"\n\
-             match = ['^GET /$']\n",
+             match = ['\\.log: GET /$']\n",
         );
 
         assert_eq!(
             run_to_string(&dir),
             "=== auth: unexpected events ===\n\
-             sshd: Failed password for root from 203.0.113.9\n\
-             sudo: mallory : command not allowed\n\
+             logs/auth.log: sshd: Failed password for root from 203.0.113.9\n\
+             logs/auth.log: sudo: mallory : command not allowed\n\
              \n\
              === Summary ===\n\
              auth: 6 events, 2 unexpected\n\
@@ -290,13 +292,13 @@ mod tests {
         write(
             &dir,
             "expected/hello.toml",
-            "id = \"hello\"\nsource = \"web\"\nreason = \"Greeting\"\nmatch = ['^hello$']\n",
+            "id = \"hello\"\nsource = \"web\"\nreason = \"Greeting\"\nmatch = ['\\.log: hello$']\n",
         );
 
         assert_eq!(
             run_to_string(&dir),
             "=== auth: unexpected events ===\n\
-             hello\n\
+             logs/auth.log: hello\n\
              \n\
              === Summary ===\n\
              auth: 1 event, 1 unexpected\n\
@@ -316,7 +318,7 @@ mod tests {
         write(
             &dir,
             "expected/id.toml",
-            "id = \"ids\"\nsource = \"app\"\nreason = \"Identifiers\"\nmatch = ['^id (?P<id>\\d)$']\n",
+            "id = \"ids\"\nsource = \"app\"\nreason = \"Identifiers\"\nmatch = ['\\.log: id (?P<id>\\d)$']\n",
         );
 
         assert_eq!(
@@ -335,7 +337,10 @@ mod tests {
 
         let output = run_to_string(&dir);
 
-        assert!(output.contains("\na\\u{1b}[2Kb\\rc\td\n"), "{output}");
+        assert!(
+            output.contains("\nlogs/app.log: a\\u{1b}[2Kb\\rc\td\n"),
+            "{output}"
+        );
     }
 
     #[test]
@@ -345,7 +350,7 @@ mod tests {
         write(
             &dir,
             "expected/ok.toml",
-            "id = \"ok\"\nsource = \"app\"\nreason = \"Heartbeat\"\nmatch = ['^ok$']\n",
+            "id = \"ok\"\nsource = \"app\"\nreason = \"Heartbeat\"\nmatch = ['\\.log: ok$']\n",
         );
         write(
             &dir,
@@ -365,12 +370,15 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(output_path).unwrap(),
-            "=== app: unexpected events ===\n\
-             surprise\\u{1b}[2K\n\
+            format!(
+                "=== app: unexpected events ===\n\
+                 {}/logs/app.log: surprise\\u{{1b}}[2K\n\
              \n\
              === Summary ===\n\
-             app: 3 events, 1 unexpected\n\
-             \x20 ok: 2 events\n"
+                 app: 3 events, 1 unexpected\n\
+                 \x20 ok: 2 events\n",
+                dir.path().display()
+            )
         );
     }
 

@@ -82,6 +82,10 @@ match = ['sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+)
   on.
 * Capture the parts that vary, such as users and addresses, in named groups. They are counted in
   the summary.
+* An event of a `logfile` source is a line of a log file, prefixed with the path of the file, as
+  in `/var/log/auth.log.1: Dec  6 01:17:01 host CRON[4242]: ...`. Rotated copies of a log have
+  different paths, so a pattern anchored with `^` has to allow for them, as in
+  `'^/var/log/auth\.log(\.\d+)?(\.gz)?: '`.
 * An event of a `journalctl` source has the form
   `<time> <_SYSTEMD_UNIT> <_UID> <SYSLOG_IDENTIFIER>[<_PID>]: <MESSAGE>`, with `-` for a missing
   field. journald sets the time, the unit and the uid itself, but any process can choose its

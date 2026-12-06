@@ -88,8 +88,11 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * The `expected/` section of the design doc labels its example `filters/apt.toml`. The code
   reads `expected/`.
 * One filter per file. An event is expected if any `match` regex of any filter of its source
-  matches. Regexes are unanchored, and for `logfile` are matched against the whole line.
+  matches. Regexes are unanchored, and are matched against the whole event text.
 * `logfile` reads matching files in order of modification time and decompresses `.gz` files.
+  Each event is `<path>: <line>`, with the path as the glob produced it, so that triage can tell
+  which file a line came from. `LogFiles` in `logfile.rs` does the reading, for reuse by other
+  file based sources.
 * The design doc does not name the output file. The code writes `output/output.txt` in the
   configuration directory and overwrites it on every run.
 * Control characters in log content are escaped in the output file, since the content is
