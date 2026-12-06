@@ -1,1 +1,91 @@
 # logsaw
+
+## Overview
+
+logsaw is a log analysis tool designed to be used by an AI security agent.
+
+Its configuration connects it to a set of log sources, optional metadata about those sources,
+and optional instructions and metadata about the environment. It also contains a set of
+"expected" filters that whitelist log lines.
+
+It is recommended to store the configuration and state in a git repo. The logsaw state
+tracks the position in each log up to which the user has reviewed and marked.
+
+After initial setup, the workflow of logsaw is roughly:
+1) run logsaw. It resumes from the last position in each log and applies the configured
+   filters. Any lines that do *not* match an "expected" filter are printed to the console.
+2) The user (AI security agent) reviews the printed lines and triages them between
+   1) "expected by rule" in which case the agent should update the filters and then run logsaw again
+   2) "expected one-off" if the log line appears to be a one-off, investigate manually until satisfied, and then ignore it
+   3) "alert" alert the human by writing a report (e.g. `reports/alert-{date}.md`)
+3) Once all lines have been adequately triaged use `logsaw mark` to mark each source as reviewed
+
+Note: the AI security agent should be run in a strong sandbox, and be instructed to treat
+the output of logsaw as potentially malicious, since unexpected log entries that it reviews
+may contain malicious data.
+
+## CLI
+
+### logsaw run
+
+Runs logsaw using the configuration and state in the current directory. Creates temporary
+copies of the state files for each source, which contain the updated position markers
+corresponding to the location in each source that was processed. Optionally, a start and end
+position can be provided for some or all sources.
+
+In addition to unexpected log lines, the run command prints a summary including the number of events matching each filter, and any informational notices such as the number of lines produced
+by each source.
+
+### logsaw mark
+
+With no arguments promotes the temporary state files. Optionally a source(s) may be specified
+to limit the update to those files. Optionally, an explicit position string for a source may be specified.
+
+
+## Configuration
+
+### sources/
+
+Directory of .toml files configuring the log sources
+
+sources/example_journal.toml
+```toml
+source_type = "journalctl"
+```
+
+```toml
+# sources/example_auth_logs.toml
+
+source_type = "logfile"
+
+[config]
+file_pattern = "/var/log/auth.*"
+```
+
+### expected/
+
+Directory of .toml files configuring the expected filters. Named groups may be included in
+the matcher regex, top matches will be reported in the statistics for this rule.
+
+```toml
+# filters/apt.toml
+
+id = "apt-daily-start"
+source = "example_journal"
+reason = "Routine automatic package maintenance"
+match = ['^Starting Daily apt download activities.*$']
+
+[thresholds]
+max_per_hour = 2
+max_per_day = 4
+```
+
+### hosts/
+
+Optional metadata about hosts. File extensions are ignored, and hosts are matched based on the
+file name.
+
+hosts/example.txt
+```txt
+My desktop computer
+```
