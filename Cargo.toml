@@ -9,3 +9,13 @@ repository = "https://github.com/cberner/logsaw"
 authors = ["Christopher Berner <me@cberner.com>"]
 
 [dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+flate2 = "1.1.11"
+glob = "0.3.4"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

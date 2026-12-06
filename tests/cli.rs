@@ -1,0 +1,84 @@
+use std::fs;
+use std::process::{Command, Output};
+
+use tempfile::TempDir;
+
+fn logsaw(dir: &TempDir, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_logsaw"))
+        .args(args)
+        .current_dir(dir.path())
+        .output()
+        .unwrap()
+}
+
+fn write(dir: &TempDir, name: &str, contents: &str) {
+    let path = dir.path().join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, contents).unwrap();
+}
+
+#[test]
+fn run_uses_configuration_in_current_directory() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/auth.toml",
+        "source_type = \"logfile\"\n\n[config]\nfile_pattern = \"logs/auth.*\"\n",
+    );
+    write(
+        &dir,
+        "expected/cron.toml",
+        "id = \"cron-session\"\n\
+         source = \"auth\"\n\
+         reason = \"Scheduled jobs\"\n\
+         match = ['CRON\\[\\d+\\]: pam_unix\\(cron:session\\): session opened for user (?P<user>\\w+)']\n",
+    );
+    write(
+        &dir,
+        "logs/auth.log",
+        "Dec  6 01:17:01 host CRON[4242]: pam_unix(cron:session): session opened for user root\n\
+         Dec  6 01:20:13 host sshd[4250]: Invalid user admin from 203.0.113.9 port 51822\n",
+    );
+
+    let output = logsaw(&dir, &["run"]);
+
+    assert!(output.status.success(), "{output:?}");
+    // The console only carries logsaw's own status. Log content goes to the output file
+    let output_path = dir.path().canonicalize().unwrap().join("output.txt");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Unexpected events: 1 of 2\nOutput written to {}\n",
+            output_path.display()
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(output_path).unwrap(),
+        "=== auth: unexpected events ===\n\
+         Dec  6 01:20:13 host sshd[4250]: Invalid user admin from 203.0.113.9 port 51822\n\
+         \n\
+         === Summary ===\n\
+         auth: 2 events, 1 unexpected\n\
+         \x20 cron-session: 1 event\n\
+         \x20   user: root (1)\n"
+    );
+}
+
+#[test]
+fn run_fails_on_invalid_configuration() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/journal.toml",
+        "source_type = \"telepathy\"\n",
+    );
+
+    let output = logsaw(&dir, &["run"]);
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(!dir.path().join("output.txt").exists());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("sources/journal.toml"), "{stderr}");
+    assert!(stderr.contains("unknown variant `telepathy`"), "{stderr}");
+}
