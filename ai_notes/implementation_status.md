@@ -6,6 +6,8 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 
 * `logsaw run`, without state: every run reads each source from the beginning. Output goes to
   `output.txt`; the console only gets `run::Status`, which must never carry log content.
+* `logsaw init`: creates the directory layout and the Codex helpers, which are the templates in
+  `src/init/templates/`.
 * `sources/*.toml` with `source_type = "logfile"`.
 * `expected/*.toml` with `id`, `source`, `reason` and `match`.
 
@@ -24,6 +26,42 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `SourceConfig` (which maps `source_type` and `[config]` onto the module's config struct).
 * `src/filter.rs`: one expected filter. `src/config.rs`: loads and cross-checks a config directory.
 * `src/run.rs`: the `run` command and its report.
+* `src/init/`: the `init` command and its templates.
+
+## Codex helpers (`src/init/templates/`)
+
+* The sandbox is Codex's own (bubblewrap on Linux), configured by the `codex exec` flags in the
+  generated justfile. An earlier version ran Codex in a podman container behind an allowlisting
+  proxy; the human replaced that design in `docs/codex_helper.md`.
+* Why each flag is there, from reading the Codex source at commit `edb73c8` (December 2026):
+  * `--sandbox workspace-write` always makes the working directory writable, so Codex is started
+    in `reports/` and `expected/` is added with `--add-dir`. `--sandbox` takes precedence over
+    any `default_permissions` profile.
+  * `-c` overrides are deprecated in Codex, but the keys used here are in its frozen list of
+    accepted keys (`utils/cli/src/legacy_fields.rs`). Named permission profiles could express
+    the policy without changing directory, but their syntax is newer and still changing.
+  * `--ignore-user-config` drops the user's MCP servers, which run outside the sandbox, and
+    `--ignore-rules` drops execpolicy `allow` rules, which exempt commands from the sandbox.
+  * `web_search=disabled` and `features.apps=false`: both are on by default (apps only with a
+    ChatGPT login) and are executed by Codex itself, outside the sandbox.
+  * `project_doc_max_bytes=0`: otherwise an `AGENTS.md` written into `reports/` by one run
+    would be loaded as instructions by the next.
+  * `approval_policy=never`: `codex exec` rejects every approval request anyway. This tells the
+    model that it cannot ask to leave the sandbox.
+* Codex has no flag to refuse to start when its sandbox is broken. It only warns, and then each
+  sandboxed command fails instead of running unsandboxed. Hence the `codex sandbox -- true`
+  pre-check. That command defaults to a read-only policy, unless the user's config selects a
+  permission profile with `default_permissions`.
+* Not covered by the sandbox: reads (Codex can read everything that the user can), and the
+  environment variables that its commands inherit.
+* Verification so far: the justfile was run with `just`, the real `logsaw` and a stub `codex`,
+  which checks the arguments, working directory and stdin that Codex gets. Nothing has been run
+  with the real Codex CLI, so treat its flags as unverified until someone does.
+* `init` does not create a state directory, because the design does not define the state layout
+  yet.
+* `docs/design.md` has the agent run logsaw again after it updates the filters. It cannot do
+  that in the sandbox, because `output.txt` is outside the writable directories. The
+  instructions tell it that filters apply from the next run.
 
 ## Decisions the design doc does not cover
 
