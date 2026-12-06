@@ -23,7 +23,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   the binary so that it matches the installed version. The human asked for it so that the Codex
   instructions can stay short. Keep the topics current when a format changes; the Codex
   instructions and the source discovery prompt (which embeds the `sources` topic) should only
-  hold policy, not format details. The README still repeats much of the guide. clap's own `help`
+  hold policy, not format details. The README only gives an overview and points to it. clap's own `help`
   subcommand is disabled, and `--help` still prints the usage. Not in the design doc's CLI
   section.
 * `sources/*.toml` with `source_type = "logfile"`, `"journalctl"` or `"auditd"`. `[config]` is optional for
