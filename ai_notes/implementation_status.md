@@ -96,6 +96,9 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     `--ignore-rules` drops execpolicy `allow` rules, which exempt commands from the sandbox.
   * `web_search=disabled` and `features.apps=false`: both are on by default (apps only with a
     ChatGPT login) and are executed by Codex itself, outside the sandbox.
+  * `model_reasoning_effort=high`: the human asked for high reasoning effort for
+    `run_with_codex` (December 2026). The key is in the frozen list of `-c` keys. Source
+    discovery in `init` does not set it.
   * `project_doc_max_bytes=0`: otherwise an `AGENTS.md` written into `reports/` by one run
     would be loaded as instructions by the next.
   * `approval_policy=never`: `codex exec` rejects every approval request anyway. This tells the
