@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 
 use crate::config::{FILTERS_DIR, SOURCES_DIR};
-use crate::run::OUTPUT_FILE;
+use crate::run::OUTPUT_DIR;
 
 const HOSTS_DIR: &str = "hosts";
 const REPORTS_DIR: &str = "reports";
@@ -21,9 +21,27 @@ const TEMPLATES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Creates the layout of a logsaw directory, along with the Codex helpers, in `dir`. Nothing is
-/// overwritten: apart from hidden entries, `dir` must be empty, and `.gitignore` is only added to.
-pub fn init(dir: &Path) -> Result<()> {
+/// Creates the layout of a logsaw directory, along with the Codex helpers, in `dir`. Apart from
+/// hidden entries, `dir` must be empty, unless `force` is set. `force` is for updating an
+/// existing directory: it overwrites the helpers, and keeps every other file. `.gitignore` is
+/// only ever added to.
+pub fn init(dir: &Path, force: bool) -> Result<()> {
+    if !force {
+        ensure_empty(dir)?;
+    }
+    for name in [SOURCES_DIR, FILTERS_DIR, HOSTS_DIR, REPORTS_DIR, OUTPUT_DIR] {
+        let path = dir.join(name);
+        create_dir(&path, force).with_context(|| format!("failed to create {}", path.display()))?;
+    }
+    for (name, contents) in TEMPLATES {
+        let path = dir.join(name);
+        fs::write(&path, contents)
+            .with_context(|| format!("failed to create {}", path.display()))?;
+    }
+    ignore_output_dir(dir)
+}
+
+fn ensure_empty(dir: &Path) -> Result<()> {
     let context = || format!("failed to read directory {}", dir.display());
     let mut existing = Vec::new();
     for entry in fs::read_dir(dir).with_context(context)? {
@@ -35,26 +53,26 @@ pub fn init(dir: &Path) -> Result<()> {
     existing.sort();
     ensure!(
         existing.is_empty(),
-        "{} is not empty: it contains {}",
+        "{} is not empty: it contains {} (use --force to update an existing logsaw directory)",
         dir.display(),
         existing.join(", ")
     );
-
-    for name in [SOURCES_DIR, FILTERS_DIR, HOSTS_DIR, REPORTS_DIR] {
-        let path = dir.join(name);
-        fs::create_dir(&path).with_context(|| format!("failed to create {}", path.display()))?;
-    }
-    for (name, contents) in TEMPLATES {
-        let path = dir.join(name);
-        fs::write(&path, contents)
-            .with_context(|| format!("failed to create {}", path.display()))?;
-    }
-    ignore_output_file(dir)
+    Ok(())
 }
 
-/// Makes git ignore the output file, if `dir` is a git repository. Every run rewrites that file,
-/// and it holds raw log content, so it does not belong in the history.
-fn ignore_output_file(dir: &Path) -> Result<()> {
+/// Creates `path`. If `existing_ok`, a directory that already exists is accepted as well.
+fn create_dir(path: &Path, existing_ok: bool) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Err(err) if existing_ok && err.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// Makes git ignore the output directory, if `dir` is a git repository. Every run rewrites the
+/// output, and it holds raw log content, so it does not belong in the history.
+fn ignore_output_dir(dir: &Path) -> Result<()> {
     if !dir.join(".git").exists() {
         return Ok(());
     }
@@ -68,13 +86,16 @@ fn ignore_output_file(dir: &Path) -> Result<()> {
     let ignored = contents
         .split(|byte| *byte == b'\n')
         .map(<[u8]>::trim_ascii)
-        .any(|line| line.strip_prefix(b"/").unwrap_or(line) == OUTPUT_FILE.as_bytes());
+        .any(|line| {
+            let line = line.strip_prefix(b"/").unwrap_or(line);
+            line.strip_suffix(b"/").unwrap_or(line) == OUTPUT_DIR.as_bytes()
+        });
     if !ignored {
         if !contents.is_empty() && !contents.ends_with(b"\n") {
             contents.push(b'\n');
         }
-        // Anchored, so that it only matches the file that logsaw writes
-        contents.extend_from_slice(format!("/{OUTPUT_FILE}\n").as_bytes());
+        // Anchored, so that it only matches the directory that logsaw writes to
+        contents.extend_from_slice(format!("/{OUTPUT_DIR}/\n").as_bytes());
         fs::write(&path, contents).with_context(context)?;
     }
     Ok(())
@@ -105,7 +126,7 @@ mod tests {
         fs::create_dir(dir.path().join(".cache")).unwrap();
         fs::write(dir.path().join(".gitignore"), "target\n").unwrap();
 
-        init(dir.path()).unwrap();
+        init(dir.path(), false).unwrap();
 
         assert_eq!(
             entries(dir.path()),
@@ -116,11 +137,12 @@ mod tests {
                 "expected",
                 "hosts",
                 "justfile",
+                "output",
                 "reports",
                 "sources",
             ]
         );
-        for name in ["expected", "hosts", "reports", "sources"] {
+        for name in ["expected", "hosts", "output", "reports", "sources"] {
             assert!(entries(&dir.path().join(name)).is_empty());
         }
         let justfile = fs::read_to_string(dir.path().join("justfile")).unwrap();
@@ -130,35 +152,35 @@ mod tests {
     }
 
     #[test]
-    fn ignores_output_file_in_git_repository() {
+    fn ignores_output_dir_in_git_repository() {
         let dir = TempDir::new().unwrap();
         fs::create_dir(dir.path().join(".git")).unwrap();
 
-        init(dir.path()).unwrap();
+        init(dir.path(), false).unwrap();
 
-        assert_eq!(gitignore(&dir), "/output.txt\n");
+        assert_eq!(gitignore(&dir), "/output/\n");
     }
 
     #[test]
-    fn adds_output_file_to_existing_gitignore() {
+    fn adds_output_dir_to_existing_gitignore() {
         let dir = TempDir::new().unwrap();
         // A worktree or submodule has a `.git` file
         fs::write(dir.path().join(".git"), "gitdir: elsewhere\n").unwrap();
         fs::write(dir.path().join(".gitignore"), "*.swp\ntarget").unwrap();
 
-        init(dir.path()).unwrap();
+        init(dir.path(), false).unwrap();
 
-        assert_eq!(gitignore(&dir), "*.swp\ntarget\n/output.txt\n");
+        assert_eq!(gitignore(&dir), "*.swp\ntarget\n/output/\n");
     }
 
     #[test]
-    fn keeps_gitignore_that_ignores_output_file() {
-        for existing in ["output.txt\n", "target\r\n/output.txt\r\n"] {
+    fn keeps_gitignore_that_ignores_output_dir() {
+        for existing in ["output\n", "/output\n", "target\r\n/output/\r\n"] {
             let dir = TempDir::new().unwrap();
             fs::create_dir(dir.path().join(".git")).unwrap();
             fs::write(dir.path().join(".gitignore"), existing).unwrap();
 
-            init(dir.path()).unwrap();
+            init(dir.path(), false).unwrap();
 
             assert_eq!(gitignore(&dir), existing);
         }
@@ -170,13 +192,53 @@ mod tests {
         fs::write(dir.path().join("notes.txt"), "mine").unwrap();
         fs::create_dir(dir.path().join("expected")).unwrap();
 
-        let err = init(dir.path()).unwrap_err();
+        let err = init(dir.path(), false).unwrap_err();
 
         assert!(
             err.to_string()
-                .ends_with("is not empty: it contains expected, notes.txt"),
+                .contains("is not empty: it contains expected, notes.txt"),
             "{err}"
         );
         assert_eq!(entries(dir.path()), ["expected", "notes.txt"]);
+    }
+
+    #[test]
+    fn force_updates_existing_directory() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        init(dir.path(), false).unwrap();
+        fs::write(dir.path().join("justfile"), "outdated").unwrap();
+        fs::write(dir.path().join("expected/cron.toml"), "mine").unwrap();
+        fs::write(dir.path().join("notes.txt"), "mine").unwrap();
+        fs::remove_dir(dir.path().join("output")).unwrap();
+
+        init(dir.path(), true).unwrap();
+
+        let justfile = fs::read_to_string(dir.path().join("justfile")).unwrap();
+        assert_eq!(justfile, TEMPLATES[0].1);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("expected/cron.toml")).unwrap(),
+            "mine"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+            "mine"
+        );
+        assert!(dir.path().join("output").is_dir());
+        assert_eq!(gitignore(&dir), "/output/\n");
+    }
+
+    #[test]
+    fn force_rejects_file_in_place_of_directory() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("reports"), "mine").unwrap();
+
+        let err = init(dir.path(), true).unwrap_err();
+
+        assert!(err.to_string().contains("failed to create"), "{err}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("reports")).unwrap(),
+            "mine"
+        );
     }
 }

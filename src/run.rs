@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -10,7 +10,12 @@ use crate::config::Config;
 use crate::filter::Filter;
 use crate::source::Source;
 
-/// Name of the file, in the configuration directory, that a run writes its output to.
+/// Directory, in the configuration directory, that holds the output of a run. It is kept apart
+/// from the configuration so that the Codex sandbox can make it writable, which lets Codex run
+/// logsaw itself.
+pub const OUTPUT_DIR: &str = "output";
+
+/// Name of the file, in the output directory, that a run writes its output to.
 pub const OUTPUT_FILE: &str = "output.txt";
 
 /// Number of values listed in the summary for each named capture group.
@@ -40,7 +45,10 @@ impl fmt::Display for Status {
 pub fn run(config_dir: &Path) -> Result<Status> {
     let config = Config::load(config_dir)?;
 
-    let output_path = config_dir.join(OUTPUT_FILE);
+    let output_dir = config_dir.join(OUTPUT_DIR);
+    fs::create_dir_all(&output_dir)
+        .with_context(|| format!("failed to create {}", output_dir.display()))?;
+    let output_path = output_dir.join(OUTPUT_FILE);
     let file = File::create(&output_path)
         .with_context(|| format!("failed to create {}", output_path.display()))?;
     let mut out = BufWriter::new(file);
@@ -339,8 +347,12 @@ mod tests {
             "expected/ok.toml",
             "id = \"ok\"\nsource = \"app\"\nreason = \"Heartbeat\"\nmatch = ['^ok$']\n",
         );
-        let output_path = dir.path().join("output.txt");
-        fs::write(&output_path, "output of an earlier run\n".repeat(100)).unwrap();
+        write(
+            &dir,
+            "output/output.txt",
+            &"output of an earlier run\n".repeat(100),
+        );
+        let output_path = dir.path().join("output/output.txt");
 
         let status = run(dir.path()).unwrap();
 
@@ -366,12 +378,12 @@ mod tests {
     fn invalid_configuration_leaves_previous_output() {
         let dir = TempDir::new().unwrap();
         write(&dir, "sources/app.toml", "source_type = \"telepathy\"\n");
-        write(&dir, "output.txt", "output of an earlier run\n");
+        write(&dir, "output/output.txt", "output of an earlier run\n");
 
         assert!(run(dir.path()).is_err());
 
         assert_eq!(
-            fs::read_to_string(dir.path().join("output.txt")).unwrap(),
+            fs::read_to_string(dir.path().join("output/output.txt")).unwrap(),
             "output of an earlier run\n"
         );
     }

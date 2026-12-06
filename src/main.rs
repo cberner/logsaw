@@ -21,8 +21,13 @@ struct Cli {
 enum Command {
     /// Set up the current directory, which must be empty, with the logsaw layout and the
     /// helpers that run Codex as the security analyst
-    Init,
-    /// Write the log events that no expected filter matches, and a summary, to output.txt
+    Init {
+        /// Also run in a directory that is not empty, such as an existing logsaw directory. This
+        /// overwrites the Codex helpers and keeps every other file
+        #[arg(long)]
+        force: bool,
+    },
+    /// Write the log events that no expected filter matches, and a summary, to output/output.txt
     Run,
 }
 
@@ -41,8 +46,8 @@ fn execute(command: Command) -> Result<()> {
     // The configuration lives in the directory that logsaw is invoked from
     let config_dir = env::current_dir().context("failed to determine the current directory")?;
     match command {
-        Command::Init => {
-            init::init(&config_dir)?;
+        Command::Init { force } => {
+            init::init(&config_dir, force)?;
             println!("Initialized {}", config_dir.display());
             println!("Add a log source to sources/ and then run: just run_with_codex");
         }

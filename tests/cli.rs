@@ -44,7 +44,7 @@ fn run_uses_configuration_in_current_directory() {
 
     assert!(output.status.success(), "{output:?}");
     // The console only carries logsaw's own status. Log content goes to the output file
-    let output_path = dir.path().canonicalize().unwrap().join("output.txt");
+    let output_path = dir.path().canonicalize().unwrap().join("output/output.txt");
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         format!(
@@ -77,7 +77,7 @@ fn run_fails_on_invalid_configuration() {
 
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
-    assert!(!dir.path().join("output.txt").exists());
+    assert!(!dir.path().join("output").exists());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("sources/journal.toml"), "{stderr}");
     assert!(stderr.contains("unknown variant `telepathy`"), "{stderr}");
@@ -128,4 +128,21 @@ fn init_refuses_directory_that_is_not_empty() {
         "{stderr}"
     );
     assert!(!dir.path().join("justfile").exists());
+}
+
+#[test]
+fn init_force_updates_directory_that_is_not_empty() {
+    let dir = TempDir::new().unwrap();
+    write(&dir, "notes.txt", "mine");
+    write(&dir, "codex_instructions.md", "outdated");
+
+    let output = logsaw(&dir, &["init", "--force"]);
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "mine"
+    );
+    let instructions = fs::read_to_string(dir.path().join("codex_instructions.md")).unwrap();
+    assert!(instructions.contains("logsaw run"), "{instructions}");
 }
