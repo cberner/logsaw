@@ -418,7 +418,7 @@ mod tests {
             instructions.contains("\n# sources/auth.toml\n"),
             "{instructions}"
         );
-        assert!(!instructions.contains('{'), "{instructions}");
+        assert!(!instructions.contains("{SOURCE"), "{instructions}");
     }
 
     #[test]

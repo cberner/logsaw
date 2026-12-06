@@ -25,6 +25,8 @@ file_pattern = "/var/log/auth.log*"
   its rotated copies, such as `auth.log.1` and `auth.log.2.gz`, and nothing else.
 * Write a `journalctl` source as `source_type = "journalctl"` with no `[config]`: the human
   decides whether to narrow it down.
+* Write the log of the Linux audit daemon, usually `/var/log/audit/audit.log`, as an `auditd`
+  source, not as a `logfile` source. Leave out `metadata_fields`.
 * Start the file with a comment that says what the log records, and whether the current user can
   read it. logsaw runs as the current user, so the human may have to grant read access.
 * The name of the file is the name of the source, followed by `.toml`. Use only lowercase letters,
@@ -39,8 +41,9 @@ file_pattern = "/var/log/auth.log*"
 * Useful logs record authentication, privilege changes, remote access, the kernel, the firewall,
   audit events, package installation, scheduled jobs, and the activity of network services such as
   web servers and databases.
-* A log is covered already if the `file_pattern` of a configured source matches it, and the
-  journal is covered if a `journalctl` source is configured. Do not propose it again.
+* A log is covered already if the `file_pattern` of a configured source matches it (the
+  default of an `auditd` source is `/var/log/audit/audit.log*`), and the journal is covered if a
+  `journalctl` source is configured. Do not propose it again.
 * If this host has a systemd journal, propose a `journalctl` source for it. Many text logs, such
   as `/var/log/syslog` and `/var/log/auth.log`, are copies of journal entries that a syslog daemon
   writes. Still propose them, but say in the comment of the source that the journal holds the same

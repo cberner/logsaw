@@ -26,7 +26,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   hold policy, not format details. The README still repeats much of the guide. clap's own `help`
   subcommand is disabled, and `--help` still prints the usage. Not in the design doc's CLI
   section.
-* `sources/*.toml` with `source_type = "logfile"` or `"journalctl"`. `[config]` is optional for
+* `sources/*.toml` with `source_type = "logfile"`, `"journalctl"` or `"auditd"`. `[config]` is optional for
   source types that need none (`RawSourceConfig` in `src/source/mod.rs`).
 * `journalctl` runs `journalctl --output=json --all` and keeps journald's field names. Repeated
   fields give repeated values, and byte-array values are decoded lossily. Which fields are
@@ -51,9 +51,16 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   human decided that values a process chooses may still be metadata where matching them is
   rarely useful, such as the raw syscall argument registers of auditd. The analyst instructions
   then have to say when to match them.
-* Planned next on this model: `auditd` (records grouped per event, names like `SYSCALL.exe`, hex
-  values decoded). An earlier version, which flattened events into one line, was closed
-  unmerged (commit 7c8f097 has its record grouping).
+* `auditd` (`auditd.rs`) groups records by node and `msg=audit(...)` id, until EOE, a record 2s
+  newer (as auparse does) or end of input, holding at most 10000 events. Names are `TYPE.key`,
+  user space `msg='...'` is split into `TYPE.msg.key`, non-pair words become `TYPE.text`. Hex is
+  decoded only for keys in `STRING_KEYS` and EXECVE arguments, and only when unquoted and valid
+  hex, since the kernel quotes clean strings. Metadata follows the plan the human approved:
+  `time`, `serial`, `node`, `path`, `pid`, `ppid`, `ses`, `inode`, `dev`, SYSCALL `a0`-`a3`,
+  plus enriched (after 0x1d) values and `metadata_fields`. Known limits: matchers cannot tie
+  values of one PATH record together (every value of a name is matched on its own), and long
+  EXECVE arguments stay split into `aN[i]` parts. Not tested against a live auditd; the tests use
+  hand-written records in the documented format.
 
 ## Not implemented yet
 

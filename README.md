@@ -148,6 +148,34 @@ logsaw needs permission to read the whole journal, for example through membershi
 `systemd-journal` or `adm` group. Otherwise `journalctl` only shows the entries of your own user,
 and says so on the console.
 
+### auditd sources
+
+An `auditd` source reads the log files of the Linux audit daemon, by default
+`/var/log/audit/audit.log*`, so `source_type = "auditd"` alone is a complete source. The records
+of one audit event, such as the SYSCALL, EXECVE, CWD, PATH and PROCTITLE records of a system call,
+become one event, in which the value of `key` in a record of type `TYPE` is named `TYPE.key`:
+
+```toml
+# expected/cron-exec.toml
+
+id = "cron-exec"
+source = "audit"
+reason = "cron starting its jobs"
+
+[field.SYSCALL]
+syscall = '59'
+uid = '0'
+exe = '/usr/sbin/cron'
+key = 'exec'
+# ...and a matcher for each of the other fields of the event, such as SYSCALL.success
+```
+
+Untrusted strings that the kernel writes in hex, such as names and command lines, are decoded.
+Ids such as `pid` and `ses`, the raw argument registers `a0` to `a3` of SYSCALL records, and the
+time and serial number of the event are metadata, and `metadata_fields` can add more.
+`logsaw help sources` describes the details. auditd only lets root read its logs by default. To
+run logsaw as another user, set `log_group` in `/etc/audit/auditd.conf` to a group of that user.
+
 ## License
 
 Licensed under either of
