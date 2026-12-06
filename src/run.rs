@@ -11,7 +11,7 @@ use crate::filter::Filter;
 use crate::source::Source;
 
 /// Name of the file, in the configuration directory, that a run writes its output to.
-const OUTPUT_FILE: &str = "output.txt";
+pub const OUTPUT_FILE: &str = "output.txt";
 
 /// Number of values listed in the summary for each named capture group.
 const TOP_CAPTURES: usize = 5;

@@ -13,6 +13,8 @@ helpers that run the Codex CLI as the AI security analyst:
   (`codex sandbox -- true`), and then has Codex triage the output.
 * `codex_instructions.md`: the instructions that Codex is given.
 
+If the directory is a git repository, `init` also adds `output.txt` to its `.gitignore`.
+
 Codex runs in its own sandbox, configured by the flags in the `justfile`: the commands that it
 runs have no network access, and can only write to `expected/` and `reports/`. They can still
 read every file that your user can read. Web search and ChatGPT apps are turned off, and your
