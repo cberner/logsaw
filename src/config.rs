@@ -157,6 +157,26 @@ mod tests {
     }
 
     #[test]
+    fn loads_journalctl_source_with_optional_config() {
+        let dir = config_dir(&[
+            ("sources/journal.toml", "source_type = \"journalctl\"\n"),
+            (
+                "sources/ssh.toml",
+                "source_type = \"journalctl\"\n\n[config]\n\
+                 directory = \"/var/log/journal\"\n\
+                 matches = [\"_SYSTEMD_UNIT=ssh.service\"]\n",
+            ),
+        ]);
+
+        let config = Config::load(dir.path()).unwrap();
+
+        assert_eq!(
+            config.sources.keys().collect::<Vec<_>>(),
+            ["journal", "ssh"]
+        );
+    }
+
+    #[test]
     fn rejects_missing_sources() {
         assert!(load_error(&[]).contains("failed to read directory"));
         assert!(load_error(&[("sources/notes.txt", "")]).contains("no sources are configured"));
@@ -166,18 +186,29 @@ mod tests {
     fn rejects_invalid_sources() {
         let cases = [
             ("source_type = \"carrier_pigeon\"\n", "unknown variant"),
-            ("source_type = \"logfile\"\n", "missing field `config`"),
+            (
+                "source_type = \"logfile\"\n",
+                "missing field `file_pattern`",
+            ),
             (
                 "source_type = \"logfile\"\n[config]\nfile_pattern = \"a\"\nfoo = 1\n",
                 "unknown field `foo`",
             ),
             (
                 "source_type = \"logfile\"\nfoo = 1\n[config]\nfile_pattern = \"a\"\n",
-                "expected \"source_type\" or \"config\"",
+                "unknown field `foo`, expected `source_type` or `config`",
             ),
             (
                 "source_type = \"logfile\"\n[config]\nfile_pattern = \"[\"\n",
                 "invalid file_pattern",
+            ),
+            (
+                "source_type = \"journalctl\"\n[config]\nmatches = [\"--since=today\"]\n",
+                "invalid match '--since=today'",
+            ),
+            (
+                "source_type = \"journalctl\"\n[config]\nunit = \"ssh\"\n",
+                "unknown field `unit`",
             ),
         ];
         for (source, expected) in cases {

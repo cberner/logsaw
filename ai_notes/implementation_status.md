@@ -11,7 +11,12 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `.gitignore`. A directory further down in a repository is not detected. `--force` skips the
   emptiness check and overwrites the helpers, to update an existing directory. Directories that
   were initialized before the output moved keep a stale `/output.txt` line in `.gitignore`.
-* `sources/*.toml` with `source_type = "logfile"`.
+* `sources/*.toml` with `source_type = "logfile"` or `"journalctl"`. `[config]` is optional, and
+  `src/source/mod.rs` converts it per source type, because serde's adjacent tagging requires it.
+* `journalctl` runs `journalctl --output=json --all` and formats each entry as one line, trusted
+  fields first (see the doc comment of `Journalctl`). Without positions it reads the whole
+  journal on every run. Positions should use journal cursors (`--after-cursor`). It works in the
+  Codex sandbox, since journalctl reads the journal files directly.
 * `expected/*.toml` with `id`, `source`, `reason` and `match`.
 
 ## Not implemented yet
@@ -21,7 +26,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * `[thresholds]` on filters. They are parsed, but loading a filter that sets a limit fails, so
   that limits are never silently ignored. They need a timestamp on `Event`, which no source
   provides yet.
-* `source_type = "journalctl"` and `hosts/`.
+* `hosts/`.
 
 ## Layout
 
@@ -75,6 +80,10 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     `.codex` under each writable root, which assumes a directory.
 
 ## Decisions the design doc does not cover
+
+* The design doc's example filter for a journal source matches `^Starting Daily apt ...`, as if
+  the event were the bare `MESSAGE`. The code puts the time, unit, uid and identifier in front of
+  it, so that filters can tell which unit and user logged an entry. Flagged to the human.
 
 * The `expected/` section of the design doc labels its example `filters/apt.toml`. The code
   reads `expected/`.

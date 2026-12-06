@@ -62,6 +62,35 @@ match = ['sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from 10\.']
 * An event is expected if any regex in the `match` list of any filter of its source matches it.
   Regexes are not anchored, and are matched against the whole line.
 
+A `journalctl` source reads the systemd journal with `journalctl`. Its `[config]` is optional:
+
+```toml
+# sources/ssh.toml
+
+source_type = "journalctl"
+
+[config]
+# Optional: read the journal files in this directory instead of the journal of this machine
+directory = "/var/log/journal"
+# Optional: journalctl matches that limit the entries that are read. "+" separates alternatives
+matches = ["_SYSTEMD_UNIT=ssh.service"]
+```
+
+Each journal entry is one event, formatted as
+`<time> <_SYSTEMD_UNIT> <_UID> <SYSLOG_IDENTIFIER>[<_PID>]: <MESSAGE>`, with the time in UTC and
+`-` for a missing field:
+
+```text
+2026-12-06T01:17:01Z ssh.service 0 sshd[4242]: Accepted publickey for alice from 10.0.0.1 port 51822
+```
+
+Any process can log with any identifier and message, but journald sets the time, the unit and the
+uid itself, and those never contain a space. A filter that anchors them, such as
+`'^\S+ ssh\.service 0 sshd\[\d+\]: Accepted publickey '`, cannot be matched by an entry that
+another unit or user forged. logsaw needs permission to read the whole journal, for example
+through membership of the `systemd-journal` or `adm` group. Otherwise `journalctl` only shows the
+entries of your own user, and says so on the console.
+
 ## License
 
 Licensed under either of

@@ -146,3 +146,86 @@ fn init_force_updates_directory_that_is_not_empty() {
     let instructions = fs::read_to_string(dir.path().join("codex_instructions.md")).unwrap();
     assert!(instructions.contains("logsaw run"), "{instructions}");
 }
+
+/// Runs logsaw with a fake `journalctl`, a shell script with the given body, first on `PATH`.
+#[cfg(unix)]
+fn logsaw_with_journalctl(dir: &TempDir, script: &str) -> Output {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = dir.path().join("bin");
+    write(dir, "bin/journalctl", &format!("#!/bin/sh\n{script}"));
+    fs::set_permissions(bin.join("journalctl"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    Command::new(env!("CARGO_BIN_EXE_logsaw"))
+        .arg("run")
+        .env("PATH", path)
+        .current_dir(dir.path())
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn run_reads_journal() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/journal.toml",
+        "source_type = \"journalctl\"\n\n[config]\n\
+         directory = \"/var/log/journal\"\n\
+         matches = [\"_SYSTEMD_UNIT=ssh.service\", \"+\", \"_UID=0\"]\n",
+    );
+    write(
+        &dir,
+        "expected/sshd.toml",
+        "id = \"sshd-publickey\"\n\
+         source = \"journal\"\n\
+         reason = \"Key based logins\"\n\
+         match = ['^\\S+ ssh\\.service 0 sshd\\[\\d+\\]: Accepted publickey for (?P<user>\\w+) ']\n",
+    );
+    // The arguments are checked, and the entries are printed as journalctl would print them
+    let entries = [
+        r#"{"__REALTIME_TIMESTAMP":"1796519821000000","_SYSTEMD_UNIT":"ssh.service","_UID":"0","SYSLOG_IDENTIFIER":"sshd","_PID":"4242","MESSAGE":"Accepted publickey for alice from 10.0.0.1"}"#,
+        // A user process that forges the identifier and message of sshd
+        r#"{"__REALTIME_TIMESTAMP":"1796519822000000","_SYSTEMD_UNIT":"session-3.scope","_UID":"1000","SYSLOG_IDENTIFIER":"sshd","_PID":"5000","MESSAGE":"Accepted publickey for root from 10.0.0.1"}"#,
+    ];
+    let script = format!(
+        "[ \"$*\" = '--output=json --all --no-pager --directory /var/log/journal -- \
+         _SYSTEMD_UNIT=ssh.service + _UID=0' ] || exit 3\n\
+         printf '%s\\n' '{}' '{}'\n",
+        entries[0], entries[1]
+    );
+
+    let output = logsaw_with_journalctl(&dir, &script);
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("output/output.txt")).unwrap(),
+        "=== journal: unexpected events ===\n\
+         2026-12-06T01:17:02Z session-3.scope 1000 sshd[5000]: \
+         Accepted publickey for root from 10.0.0.1\n\
+         \n\
+         === Summary ===\n\
+         journal: 2 events, 1 unexpected\n\
+         \x20 sshd-publickey: 1 event\n\
+         \x20   user: alice (1)\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn run_fails_when_journalctl_fails() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/journal.toml",
+        "source_type = \"journalctl\"\n",
+    );
+
+    let output = logsaw_with_journalctl(&dir, "echo 'No journal files were found.' >&2\nexit 1\n");
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("No journal files were found."), "{stderr}");
+    assert!(stderr.contains("journalctl failed"), "{stderr}");
+}
