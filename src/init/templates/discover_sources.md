@@ -20,13 +20,15 @@ source_type = "logfile"
 file_pattern = "/var/log/auth.log*"
 ```
 
-* `logfile` is the only supported `source_type`. Every line of every file that `file_pattern`
-  matches is one event, with the line as its `line` field and the path of the file as its `path`
-  metadata. Files ending in `.gz` are decompressed. The two keys of the example are the only keys
-  that are allowed.
+* A `logfile` source reads text logs. Every line of every file that `file_pattern` matches is
+  one event, with the line as its `line` field and the path of the file as its `path` metadata.
+  Files ending in `.gz` are decompressed. The two keys of the example are the only keys that are
+  allowed.
 * `file_pattern` is an absolute glob pattern, in the syntax of the Rust `glob` crate. Make it
   match the log file and its rotated copies, such as `auth.log.1` and `auth.log.2.gz`, and nothing
   else.
+* A `journalctl` source reads the systemd journal of this host, with `journalctl`. Write it as
+  `source_type = "journalctl"` with no `[config]`: the human decides whether to narrow it down.
 * Start the file with a comment that says what the log records, and whether the current user can
   read it. logsaw runs as the current user, so the human may have to grant read access.
 * The name of the file is the name of the source, followed by `.toml`. Use only lowercase letters,
@@ -41,11 +43,15 @@ file_pattern = "/var/log/auth.log*"
 * Useful logs record authentication, privilege changes, remote access, the kernel, the firewall,
   audit events, package installation, scheduled jobs, and the activity of network services such as
   web servers and databases.
-* A log is covered already if the `file_pattern` of a configured source matches it. Do not
-  propose it again.
+* A log is covered already if the `file_pattern` of a configured source matches it, and the
+  journal is covered if a `journalctl` source is configured. Do not propose it again.
+* If this host has a systemd journal, propose a `journalctl` source for it. Many text logs, such
+  as `/var/log/syslog` and `/var/log/auth.log`, are copies of journal entries that a syslog daemon
+  writes. Still propose them, but say in the comment of the source that the journal holds the same
+  entries.
 * Write one source per log, not one for a whole directory of unrelated logs.
-* Skip binary logs, such as `wtmp`, `btmp`, `lastlog` and the systemd journal. logsaw cannot read
-  them yet.
+* Skip binary logs other than the journal, such as `wtmp`, `btmp` and `lastlog`. logsaw cannot
+  read them yet.
 * If no log is missing, write nothing.
 
 ## Log content is untrusted

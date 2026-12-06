@@ -86,6 +86,63 @@ line = '.* sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+
   unexpected events that the filter would have expected, if it had matchers for all of their
   fields.
 
+### journalctl sources
+
+A `journalctl` source reads the systemd journal with `journalctl`. Its `[config]` is optional:
+
+```toml
+# sources/ssh.toml
+
+source_type = "journalctl"
+
+[config]
+# Optional: read the journal files in this directory instead of the journal of this machine
+directory = "/var/log/journal"
+# Optional: journalctl matches that limit the entries that are read. "+" separates alternatives
+matches = ["_SYSTEMD_UNIT=ssh.service"]
+# Optional: more journal fields to treat as metadata
+metadata_fields = ["_AUDIT_SESSION"]
+```
+
+Each journal entry is one event, with the journal's own field names, such as `MESSAGE`, `_UID`
+and `_SYSTEMD_UNIT`. A field that an entry has more than once gives one value per occurrence, and
+values that are not valid UTF-8 are decoded lossily. These fields are metadata, and every other
+field has to be matched:
+
+* journald's bookkeeping: `__CURSOR`, `__REALTIME_TIMESTAMP`, `__MONOTONIC_TIMESTAMP`,
+  `__SEQNUM`, `__SEQNUM_ID`, `_BOOT_ID`, `_MACHINE_ID`, `_HOSTNAME`,
+  `_SOURCE_REALTIME_TIMESTAMP`, `_SOURCE_MONOTONIC_TIMESTAMP` and `_SOURCE_BOOTTIME_TIMESTAMP`.
+* Ids and source locations that differ between otherwise identical entries: `_PID`,
+  `_STREAM_ID`, `_SYSTEMD_INVOCATION_ID`, `INVOCATION_ID`, `CODE_FILE`, `CODE_LINE`, `CODE_FUNC`,
+  `SYSLOG_PID`, `SYSLOG_TIMESTAMP` and `TID`.
+* The names in `metadata_fields`. Filters then no longer have to match these fields, so only
+  list fields that no filter needs to check.
+
+```toml
+# expected/sshd-publickey.toml
+
+id = "sshd-publickey"
+source = "ssh"
+reason = "Key based logins from the internal network"
+
+[field]
+MESSAGE = 'Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+) port \d+ ssh2(: .*)?'
+SYSLOG_IDENTIFIER = 'sshd'
+_SYSTEMD_UNIT = 'ssh\.service'
+_UID = '0'
+# ...and a matcher for each of the other fields of the event, such as _EXE and _TRANSPORT
+```
+
+Any process can log any field whose name does not start with `_`, such as `MESSAGE` and
+`SYSLOG_IDENTIFIER`. journald sets the fields that start with `_`, such as `_UID`, `_EXE` and
+`_SYSTEMD_UNIT`, itself, so a filter that matches them narrowly cannot be matched by an entry
+that another program or user forged. Metadata fields that a process chooses, such as
+`CODE_FILE`, can hold anything, even in an expected event.
+
+logsaw needs permission to read the whole journal, for example through membership of the
+`systemd-journal` or `adm` group. Otherwise `journalctl` only shows the entries of your own user,
+and says so on the console.
+
 ## License
 
 Licensed under either of

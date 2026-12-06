@@ -19,7 +19,19 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `sources/` only if the user accepts it. The design doc says that `init` offers this when
   `codex` is available; the terminal check and the review of each proposal are not in it. The
   `codex exec` flags duplicate those of the justfile template, so keep the two in step.
-* `sources/*.toml` with `source_type = "logfile"`.
+* `sources/*.toml` with `source_type = "logfile"` or `"journalctl"`. `[config]` is optional for
+  source types that need none (`RawSourceConfig` in `src/source/mod.rs`).
+* `journalctl` runs `journalctl --output=json --all` and keeps journald's field names. Repeated
+  fields give repeated values, and byte-array values are decoded lossily. Which fields are
+  metadata is `METADATA_FIELDS` in `journalctl.rs`: the human chose the wider list (bookkeeping,
+  plus pids, invocation ids, `CODE_*`, `SYSLOG_PID`, `SYSLOG_TIMESTAMP` and `TID`), plus a
+  per-source `metadata_fields` list, which lives in `sources/` so that Codex cannot loosen it.
+  `_AUDIT_SESSION`, `_SYSTEMD_CGROUP` and `_CAP_EFFECTIVE` were left as fields. Client-chosen
+  metadata (`CODE_*`, `TID`, `SYSLOG_*`, `INVOCATION_ID`) can carry attacker data even in an
+  expected event; the human accepted that for metadata.
+* Tested by hand against a real journal by running `/lib/systemd/systemd-journald` in the cloud
+  container and logging with `systemd-cat` and the native socket protocol (repeated and binary
+  fields). The CLI tests use a stub `journalctl` script.
 * `expected/*.toml` with `id`, `source`, `reason`, and `[field]` and `[metadata]` tables of
   matchers. The human asked for separate tables, so that a filter shows which values are fields.
   Events have fields and metadata (`source::Event`), and the matching rules are in the doc
@@ -32,10 +44,9 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   human decided that values a process chooses may still be metadata where matching them is
   rarely useful, such as the raw syscall argument registers of auditd. The analyst instructions
   then have to say when to match them.
-* Sources planned on this model, as one PR each: `journalctl` (native field names, journald's
-  bookkeeping fields such as `__CURSOR`, timestamps, `_BOOT_ID` and `_PID` as metadata) and
-  `auditd` (records grouped per event, names like `SYSCALL.exe`, hex values decoded). Earlier
-  versions of both, which flattened events into one line, were closed unmerged.
+* Planned next on this model: `auditd` (records grouped per event, names like `SYSCALL.exe`, hex
+  values decoded). An earlier version, which flattened events into one line, was closed
+  unmerged (commit 7c8f097 has its record grouping).
 
 ## Not implemented yet
 
@@ -44,7 +55,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * `[thresholds]` on filters. They are parsed, but loading a filter that sets a limit fails, so
   that limits are never silently ignored. They need a timestamp on `Event`, which no source
   provides yet. It would most likely be typed metadata.
-* `source_type = "journalctl"` and `hosts/`.
+* `hosts/`.
 
 ## Layout
 
@@ -104,9 +115,8 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   the failure of a matcher whose name is missing are not in it. Do not edit the design doc
   without explicit permission from the human; flag differences instead.
 * A per-filter flag that would let unlisted fields match anything was discussed and not adopted,
-  since it also covers fields that an attacker adds. Undecided alternative: make more of a
-  source's routine fields metadata, possibly with a per-source list in `sources/`, which Codex
-  cannot write.
+  since it also covers fields that an attacker adds. Wider per-source metadata (see `journalctl`)
+  was chosen instead.
 * One filter per file. An event is expected if any filter of its source expects it.
 * A capture group name may only be used once per filter, since the summary counts captures by
   group name.
