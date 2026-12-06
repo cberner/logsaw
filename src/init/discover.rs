@@ -15,6 +15,7 @@ use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 
 use crate::config::SOURCES_DIR;
+use crate::help;
 use crate::source::SourceConfig;
 
 const INSTRUCTIONS: &str = include_str!("templates/discover_sources.md");
@@ -83,6 +84,24 @@ const LOG_FILE: &str = "codex.log";
 
 /// Runs Codex in a new temporary directory, and returns that directory, whose `PROPOSALS_DIR`
 /// then holds the proposed source files.
+/// The instructions for Codex, with the reference of the source types of this version of logsaw.
+fn instructions(sources_dir: &Path) -> String {
+    // Its headings move two levels down, below the heading of the reference
+    let mut reference = String::new();
+    let mut in_code = false;
+    for line in help::Topic::Sources.text().lines() {
+        in_code ^= line.starts_with("```");
+        if !in_code && line.starts_with('#') {
+            reference.push_str("##");
+        }
+        reference.push_str(line);
+        reference.push('\n');
+    }
+    INSTRUCTIONS
+        .replace("{SOURCES_DIR}", &sources_dir.display().to_string())
+        .replace("{SOURCE_TYPES}", &reference)
+}
+
 fn run_codex(codex: &Path, config_dir: &Path) -> Result<TempDir> {
     // Codex only warns when its sandbox does not work, so check it first (see the justfile)
     let status = Command::new(codex)
@@ -105,7 +124,7 @@ fn run_codex(codex: &Path, config_dir: &Path) -> Result<TempDir> {
     let log = File::create(&log_path)
         .with_context(|| format!("failed to create {}", log_path.display()))?;
     let sources_dir = config_dir.join(SOURCES_DIR);
-    let instructions = INSTRUCTIONS.replace("{SOURCES_DIR}", &sources_dir.display().to_string());
+    let instructions = instructions(&sources_dir);
 
     // The sandbox flags mirror those of the run_with_codex helper, which explains each of them.
     // The working directory is the only writable one
@@ -379,6 +398,27 @@ mod tests {
 
         assert_eq!(added, 0);
         assert!(!config.path().join("sources/auth.toml").exists());
+    }
+
+    #[test]
+    fn instructions_include_source_reference() {
+        let instructions = instructions(Path::new("/srv/logsaw/sources"));
+
+        assert!(
+            instructions.contains("\n    /srv/logsaw/sources\n"),
+            "{instructions}"
+        );
+        assert!(instructions.contains("\n### Sources\n"), "{instructions}");
+        assert!(
+            instructions.contains("\n#### journalctl\n"),
+            "{instructions}"
+        );
+        // Comments in the examples are left alone
+        assert!(
+            instructions.contains("\n# sources/auth.toml\n"),
+            "{instructions}"
+        );
+        assert!(!instructions.contains('{'), "{instructions}");
     }
 
     #[test]

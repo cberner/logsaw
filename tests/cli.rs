@@ -241,3 +241,26 @@ fn run_fails_when_journalctl_fails() {
     assert!(stderr.contains("No journal files were found."), "{stderr}");
     assert!(stderr.contains("journalctl failed"), "{stderr}");
 }
+
+#[test]
+fn help_lists_and_prints_topics() {
+    let dir = TempDir::new().unwrap();
+
+    let output = logsaw(&dir, &["help"]);
+
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.starts_with("logsaw "), "{stdout}");
+    assert!(stdout.contains("\n  run "), "{stdout}");
+    assert!(stdout.contains("\n  sources "), "{stdout}");
+
+    let output = logsaw(&dir, &["help", "filters"]);
+
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.starts_with("# Expected filters\n"), "{stdout}");
+
+    let output = logsaw(&dir, &["help", "colours"]);
+
+    assert!(!output.status.success(), "{output:?}");
+}

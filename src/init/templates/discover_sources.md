@@ -20,15 +20,11 @@ source_type = "logfile"
 file_pattern = "/var/log/auth.log*"
 ```
 
-* A `logfile` source reads text logs. Every line of every file that `file_pattern` matches is
-  one event, with the line as its `line` field and the path of the file as its `path` metadata.
-  Files ending in `.gz` are decompressed. The two keys of the example are the only keys that are
-  allowed.
-* `file_pattern` is an absolute glob pattern, in the syntax of the Rust `glob` crate. Make it
-  match the log file and its rotated copies, such as `auth.log.1` and `auth.log.2.gz`, and nothing
-  else.
-* A `journalctl` source reads the systemd journal of this host, with `journalctl`. Write it as
-  `source_type = "journalctl"` with no `[config]`: the human decides whether to narrow it down.
+* The source types, and their settings, are described in the reference at the end.
+* For a `logfile` source, make `file_pattern` an absolute pattern that matches the log file and
+  its rotated copies, such as `auth.log.1` and `auth.log.2.gz`, and nothing else.
+* Write a `journalctl` source as `source_type = "journalctl"` with no `[config]`: the human
+  decides whether to narrow it down.
 * Start the file with a comment that says what the log records, and whether the current user can
   read it. logsaw runs as the current user, so the human may have to grant read access.
 * The name of the file is the name of the source, followed by `.toml`. Use only lowercase letters,
@@ -66,3 +62,7 @@ You run in a sandbox. You can read the files on this host, but you can only writ
 working directory, and there is no network access. Write nothing there except the source files.
 
 Finish with a short summary of the sources that you wrote.
+
+## Reference: source types
+
+{SOURCE_TYPES}

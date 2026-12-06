@@ -1,18 +1,20 @@
 mod config;
 mod filter;
+mod help;
 mod init;
 mod run;
 mod source;
 
 use std::env;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(version, about, disable_help_subcommand = true)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -31,6 +33,11 @@ enum Command {
     },
     /// Write the log events that no expected filter matches, and a summary, to output/output.txt
     Run,
+    /// Print this help, or the guide to a topic: the formats of filters, sources and the output
+    Help {
+        #[arg(value_enum)]
+        topic: Option<help::Topic>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -45,10 +52,9 @@ fn main() -> ExitCode {
 }
 
 fn execute(command: Command) -> Result<()> {
-    // The configuration lives in the directory that logsaw is invoked from
-    let config_dir = env::current_dir().context("failed to determine the current directory")?;
     match command {
         Command::Init { force } => {
+            let config_dir = config_dir()?;
             init::init(&config_dir, force)?;
             println!("Initialized {}", config_dir.display());
             // Only offered interactively, since every proposal needs the user's review
@@ -68,7 +74,28 @@ fn execute(command: Command) -> Result<()> {
                 println!("Review sources/ and then run: just run_with_codex");
             }
         }
-        Command::Run => println!("{}", run::run(&config_dir)?),
+        Command::Run => println!("{}", run::run(&config_dir()?)?),
+        Command::Help { topic } => {
+            let text = match topic {
+                Some(topic) => topic.text().to_owned(),
+                None => format!(
+                    "logsaw {}\n\n{}\n{}",
+                    env!("CARGO_PKG_VERSION"),
+                    Cli::command().render_long_help(),
+                    help::topics()
+                ),
+            };
+            match io::stdout().lock().write_all(text.as_bytes()) {
+                // The reader has seen enough, as with `logsaw help | head`
+                Err(err) if err.kind() == io::ErrorKind::BrokenPipe => {}
+                result => result.context("failed to print the help")?,
+            }
+        }
     }
     Ok(())
+}
+
+/// The configuration lives in the directory that logsaw is invoked from.
+fn config_dir() -> Result<PathBuf> {
+    env::current_dir().context("failed to determine the current directory")
 }
