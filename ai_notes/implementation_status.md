@@ -5,10 +5,12 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 ## Implemented
 
 * `logsaw run`, without state: every run reads each source from the beginning. Output goes to
-  `output.txt`; the console only gets `run::Status`, which must never carry log content.
+  `output/output.txt`; the console only gets `run::Status`, which must never carry log content.
 * `logsaw init`: creates the directory layout and the Codex helpers, which are the templates in
-  `src/init/templates/`. If the directory has a `.git` entry, it adds `/output.txt` to
-  `.gitignore`. A directory further down in a repository is not detected.
+  `src/init/templates/`. If the directory has a `.git` entry, it adds `/output/` to
+  `.gitignore`. A directory further down in a repository is not detected. `--force` skips the
+  emptiness check and overwrites the helpers, to update an existing directory. Directories that
+  were initialized before the output moved keep a stale `/output.txt` line in `.gitignore`.
 * `sources/*.toml` with `source_type = "logfile"`.
 * `expected/*.toml` with `id`, `source`, `reason` and `match`.
 
@@ -56,13 +58,21 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * Not covered by the sandbox: reads (Codex can read everything that the user can), and the
   environment variables that its commands inherit.
 * Verification so far: the justfile was run with `just`, the real `logsaw` and a stub `codex`,
-  which checks the arguments, working directory and stdin that Codex gets. Nothing has been run
+  which checks the arguments, working directory and stdin that Codex gets. The Codex source was
+  re-read at commit `4a7cc49` (December 2026) for the `output/` change. Nothing has been run
   with the real Codex CLI, so treat its flags as unverified until someone does.
 * `init` does not create a state directory, because the design does not define the state layout
   yet.
-* `docs/design.md` has the agent run logsaw again after it updates the filters. It cannot do
-  that in the sandbox, because `output.txt` is outside the writable directories. The
-  instructions tell it that filters apply from the next run.
+* Codex runs `logsaw run` itself, inside the sandbox, and iterates on the filters. That is why the
+  output lives in its own `output/` directory, which the justfile adds with `--add-dir`.
+  Alternatives that were rejected:
+  * An execpolicy `allow` rule (`prefix_rule` in `.codex/rules/` or `~/.codex/rules/`). Such a
+    rule runs the command outside the sandbox, and `--ignore-rules` drops the rules of both the
+    user and project layers, which is the only place that a rule could be put
+    (`core/src/exec_policy.rs`, `policy_files`). `--ignore-user-config` alone still loads
+    `~/.codex/rules`, because the user layer keeps its folder.
+  * A writable root that is a single file (`output.txt`). Codex adds read-only carve-outs such as
+    `.codex` under each writable root, which assumes a directory.
 
 ## Decisions the design doc does not cover
 
@@ -71,7 +81,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * One filter per file. An event is expected if any `match` regex of any filter of its source
   matches. Regexes are unanchored, and for `logfile` are matched against the whole line.
 * `logfile` reads matching files in order of modification time and decompresses `.gz` files.
-* The design doc does not name the output file. The code writes `output.txt` in the
+* The design doc does not name the output file. The code writes `output/output.txt` in the
   configuration directory and overwrites it on every run.
 * Control characters in log content are escaped in the output file, since the content is
   untrusted and the file may be viewed in a terminal.

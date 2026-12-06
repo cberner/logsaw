@@ -6,31 +6,37 @@ Log analysis tool designed to be used by an AI security agent. The design is des
 ## Usage
 
 `logsaw init` turns the current directory, which must be empty apart from hidden files, into a
-logsaw directory. It creates `sources/`, `expected/`, `hosts/` and `reports/`, along with the
-helpers that run the Codex CLI as the AI security analyst:
+logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/` and `output/`, along
+with the helpers that run the Codex CLI as the AI security analyst:
 
-* `justfile`: `just run_with_codex` runs `logsaw run`, checks that the sandbox of Codex works
-  (`codex sandbox -- true`), and then has Codex triage the output.
+* `justfile`: `just run_with_codex` checks that the sandbox of Codex works
+  (`codex sandbox -- true`), and then has Codex run `logsaw run`, triage the output, and refine
+  the filters in `expected/`, running logsaw again until only one-offs and alerts remain.
 * `codex_instructions.md`: the instructions that Codex is given.
 
-If the directory is a git repository, `init` also adds `output.txt` to its `.gitignore`.
+If the directory is a git repository, `init` also adds `output/` to its `.gitignore`.
+
+`logsaw init --force` also runs in a directory that is not empty. Use it to update the helpers in
+an existing logsaw directory: it overwrites `justfile` and `codex_instructions.md`, creates any
+directory that is missing, and keeps every other file.
 
 Codex runs in its own sandbox, configured by the flags in the `justfile`: the commands that it
-runs have no network access, and can only write to `expected/` and `reports/`. They can still
-read every file that your user can read. Web search and ChatGPT apps are turned off, and your
-own Codex configuration is ignored, apart from your login. To choose a model, add `--model` to
-the `justfile`.
+runs, `logsaw run` included, have no network access, and can only write to `expected/`,
+`reports/` and `output/`. They can still read every file that your user can read. Web search and
+ChatGPT apps are turned off, and your own Codex configuration is ignored, apart from your login.
+To choose a model, add `--model` to the `justfile`. `logsaw` has to be on the `PATH` that Codex
+runs commands with.
 
 The helpers need `just`, the Codex CLI, and either a Codex login (`codex login`) or
 `CODEX_API_KEY`. Review what Codex changed in `expected/` before you commit it: a filter that is
 too broad hides future events.
 
 `logsaw run` reads the configuration in the current directory and writes its output to
-`output.txt` in that directory, replacing the output of the previous run. The output is every log
-event that no expected filter matches, followed by a summary: the number of events read from each
-source, the number matched by each filter, and the most common values of each named capture
-group. Log content is untrusted, so none of it is printed to the console. The console only shows
-the number of unexpected events and the path of the output file.
+`output/output.txt`, replacing the output of the previous run. The output is every log event that
+no expected filter matches, followed by a summary: the number of events read from each source,
+the number matched by each filter, and the most common values of each named capture group. Log
+content is untrusted, so none of it is printed to the console. The console only shows the number
+of unexpected events and the path of the output file.
 
 ```toml
 # sources/auth.toml
