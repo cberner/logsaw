@@ -11,7 +11,10 @@ with the helpers that run the Codex CLI as the AI security analyst:
 
 * `justfile`: `just run_with_codex` checks that the sandbox of Codex works
   (`codex sandbox -- true`), and then has Codex run `logsaw run`, triage the output, and refine
-  the filters in `expected/`, running logsaw again until only one-offs and alerts remain.
+  the filters in `expected/`, running logsaw again until only one-offs and alerts remain. Since
+  Codex tends to stop early on a large output, it is started again for more rounds, until a
+  round no longer reduces the number of unexpected events, 50 filters have been added, or 10
+  rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20 filters.
 * `codex_instructions.md`: the instructions that Codex is given.
 
 If the directory is a git repository, `init` also adds `output/` to its `.gitignore`.

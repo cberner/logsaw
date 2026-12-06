@@ -13,25 +13,73 @@
 #   effort is set with model_reasoning_effort.
 # * project_doc_max_bytes=0 stops Codex from loading an AGENTS.md from a directory that it can
 #   write to, so that one run cannot leave instructions for the next.
+#
+# Codex often stops before it has worked through a large output, so it is started again for
+# another round, until a round no longer reduces the number of unexpected events, max_new_filters
+# filters have been added to expected/, or max_rounds rounds have run. Between rounds logsaw runs
+# outside the sandbox, with the filters that Codex wrote, to count the unexpected events. Each
+# round is a new Codex session. For example: just run_with_codex 5 20
 
 # Have Codex run logsaw in its sandbox, triage the output and refine the expected filters
-run_with_codex:
+run_with_codex max_rounds="10" max_new_filters="50":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    max_rounds={{quote(max_rounds)}}
+    max_new_filters={{quote(max_new_filters)}}
+    for limit in "$max_rounds" "$max_new_filters"; do
+        if [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
+            echo "error: '$limit' is not a positive number" >&2
+            exit 1
+        fi
+    done
+
     logsaw --version
     codex sandbox -- true
     mkdir -p reports expected output
-    cd reports && codex exec \
-        --skip-git-repo-check \
-        --ignore-user-config \
-        --ignore-rules \
-        --sandbox workspace-write \
-        --add-dir ../expected \
-        --add-dir ../output \
-        -c approval_policy=never \
-        -c sandbox_workspace_write.network_access=false \
-        -c sandbox_workspace_write.exclude_slash_tmp=true \
-        -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
-        -c web_search=disabled \
-        -c features.apps=false \
-        -c project_doc_max_bytes=0 \
-        -c model_reasoning_effort=high \
-        - < ../codex_instructions.md
+
+    filters() { find expected -maxdepth 1 -name '*.toml' | LC_ALL=C sort; }
+    # Prints nothing if logsaw fails, for example on a filter that does not parse
+    unexpected_events() {
+        local status
+        status=$(logsaw run) || return 0
+        sed -n 's/^Unexpected events: \([0-9][0-9]*\) of [0-9][0-9]*$/\1/p' <<<"$status"
+    }
+
+    initial_filters=$(filters)
+    before=$(unexpected_events)
+    for ((round = 1; round <= max_rounds; round++)); do
+        echo "=== run_with_codex: round $round of at most $max_rounds ==="
+        (cd reports && codex exec \
+            --skip-git-repo-check \
+            --ignore-user-config \
+            --ignore-rules \
+            --sandbox workspace-write \
+            --add-dir ../expected \
+            --add-dir ../output \
+            -c approval_policy=never \
+            -c sandbox_workspace_write.network_access=false \
+            -c sandbox_workspace_write.exclude_slash_tmp=true \
+            -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
+            -c web_search=disabled \
+            -c features.apps=false \
+            -c project_doc_max_bytes=0 \
+            -c model_reasoning_effort=high \
+            - < ../codex_instructions.md)
+
+        new_filters=$(comm -13 <(echo "$initial_filters") <(filters) | wc -l | tr -d ' ')
+        after=$(unexpected_events)
+        echo "=== run_with_codex: after round $round: unexpected events ${before:-unknown} -> ${after:-unknown (logsaw failed)}, new filters $new_filters ==="
+        if ((new_filters >= max_new_filters)); then
+            echo "Stopping: added at least $max_new_filters filters"
+            break
+        fi
+        if [[ -n $before && -n $after ]] && ((after >= before)); then
+            echo "Stopping: the round did not reduce the number of unexpected events"
+            break
+        fi
+        before=$after
+    done
+    if [[ -z $after ]]; then
+        echo "error: logsaw run failed with the final filters" >&2
+        exit 1
+    fi

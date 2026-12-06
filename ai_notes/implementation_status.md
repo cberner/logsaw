@@ -113,6 +113,17 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   which checks the arguments, working directory and stdin that Codex gets. The Codex source was
   re-read at commit `4a7cc49` (December 2026) for the `output/` change. Nothing has been run
   with the real Codex CLI, so treat its flags as unverified until someone does.
+* `run_with_codex` runs Codex in rounds, each a new `codex exec` session with the same flags,
+  because a single session stopped long before a large output was triaged. It stops when a
+  round does not reduce the number of unexpected events, when `max_new_filters` (default 50)
+  filters have been added to `expected/` since the start, or after `max_rounds` (default 10).
+  The human asked for these stopping conditions (December 2026). Between rounds the justfile
+  runs `logsaw run` outside the sandbox and parses the first line of `run::Status`; a failing
+  run (such as a filter that does not parse) is treated as an unknown count, so that the next
+  round can fix it. Since `output/` is writable from the sandbox, `run` unlinks the output file
+  and creates it with `create_new` instead of writing through a link that Codex left there.
+  Resuming one session (`codex exec resume`) was not used: its flags have not been checked
+  against the Codex source, and new sessions do not run out of context.
 * `init` does not create a state directory, because the design does not define the state layout
   yet.
 * Codex runs `logsaw run` itself, inside the sandbox, and iterates on the filters. That is why the
