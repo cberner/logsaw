@@ -1,0 +1,32 @@
+# The `codex exec` flags below protect this machine from the untrusted log content that Codex
+# reads, so review any change to them with care:
+#
+# * Codex starts in reports/, and --add-dir adds expected/. With the workspace-write sandbox,
+#   those are the only two directories that it can write to. Everything else is read-only.
+# * The sandbox_workspace_write settings deny network access to the commands that Codex runs,
+#   and keep the temporary directories read-only.
+# * Web search and ChatGPT apps are turned off, because they do not run in the sandbox.
+# * --ignore-user-config and --ignore-rules keep the MCP servers and the sandbox exemptions of
+#   your own Codex configuration out of this run. To choose a model, add --model.
+# * project_doc_max_bytes=0 stops Codex from loading an AGENTS.md from reports/, so that one run
+#   cannot leave instructions for the next.
+
+# Run logsaw, then have Codex triage output.txt in its sandbox
+run_with_codex:
+    logsaw run
+    codex sandbox -- true
+    mkdir -p reports expected
+    cd reports && codex exec \
+        --skip-git-repo-check \
+        --ignore-user-config \
+        --ignore-rules \
+        --sandbox workspace-write \
+        --add-dir ../expected \
+        -c approval_policy=never \
+        -c sandbox_workspace_write.network_access=false \
+        -c sandbox_workspace_write.exclude_slash_tmp=true \
+        -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
+        -c web_search=disabled \
+        -c features.apps=false \
+        -c project_doc_max_bytes=0 \
+        - < ../codex_instructions.md

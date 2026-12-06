@@ -8,8 +8,8 @@ use serde::de::DeserializeOwned;
 use crate::filter::Filter;
 use crate::source::{Source, SourceConfig};
 
-const SOURCES_DIR: &str = "sources";
-const FILTERS_DIR: &str = "expected";
+pub const SOURCES_DIR: &str = "sources";
+pub const FILTERS_DIR: &str = "expected";
 
 /// The validated contents of a configuration directory.
 pub struct Config {
