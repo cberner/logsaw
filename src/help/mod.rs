@@ -66,7 +66,7 @@ mod tests {
             Filter::new(toml::from_str(&filter).unwrap()).unwrap();
         }
         let sources = toml_blocks(Topic::Sources);
-        assert_eq!(sources.len(), 2);
+        assert_eq!(sources.len(), 3);
         for source in sources {
             toml::from_str::<SourceConfig>(&source)
                 .unwrap()

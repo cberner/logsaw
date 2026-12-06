@@ -54,3 +54,52 @@ metadata_fields = ["_AUDIT_SESSION"]
   `_SYSTEMD_UNIT`, itself, so a filter that matches them narrowly cannot be matched by an entry
   that another program or user forged. Metadata that a process chooses, such as `CODE_FILE`, can
   hold anything, even in an expected event.
+
+## auditd
+
+```toml
+# sources/audit.toml
+
+source_type = "auditd"
+
+[config]
+# Optional, this is the default
+file_pattern = "/var/log/audit/audit.log*"
+# Optional: more names to treat as metadata
+metadata_fields = ["SYSCALL.tty"]
+```
+
+* Reads the log files of the Linux audit daemon, like a `logfile` source. auditd only lets root
+  read them by default. To run logsaw as another user, set `log_group` in
+  `/etc/audit/auditd.conf` to a group of that user.
+* The audit log describes one audit event, such as a system call, with several records that
+  share an id, such as SYSCALL, EXECVE, CWD, PATH and PROCTITLE records. All the records of an
+  event become one event. End-of-event (EOE) records are left out.
+* The value of `key` in a record of type `TYPE` is named `TYPE.key`, such as `SYSCALL.exe` or
+  `PATH.name`, so `[field.SYSCALL]` followed by `exe = '...'` matches it. An event with several
+  records of a type, such as several PATH records, has several values of each of their names,
+  and every value has to match.
+* The `msg='...'` of the records that user space programs write, such as USER_AUTH and
+  USER_LOGIN, is split into its own values, named `TYPE.msg.key`, such as `USER_AUTH.msg.acct`.
+* Words of a record that are not `key=value` pairs, such as `avc: denied { read } for` in an AVC
+  record, are joined into one `TYPE.text` value (or `TYPE.msg.text`).
+* Quotes are removed. The kernel writes untrusted strings, such as names, paths, command names
+  and command line arguments, in hex when they contain a space, a quote or a control character.
+  Such values are decoded, and the NULs between the arguments of `PROCTITLE.proctitle` become
+  spaces.
+* Metadata:
+  * `time` (in UTC, as `2026-12-06T01:17:01.243Z`) and `serial`, which identify the event,
+    `node` for the events of remote nodes, and `path`, the log file of its first record.
+  * In every record: `pid`, `ppid`, `ses`, `inode` and `dev`.
+  * In SYSCALL records: the raw argument registers `a0` to `a3`, in hex. For most system calls
+    they are pointers and carry no meaning, but for some they say what the call did. Match them
+    where they do, such as the ids of `setuid` and its kin, the domain and type of `socket`, the
+    signal and target of `kill` and `ptrace`, the protection of `mprotect` and `mmap`, the mode of
+    `chmod`, and the option of `prctl` and `personality`.
+  * The interpretations that auditd adds in its enriched log format, such as `SYSCALL.UID` and
+    `SYSCALL.SYSCALL`, which repeat the values of other fields.
+  * The names in `metadata_fields`, which are full names such as `SYSCALL.tty`.
+* Lines that are not audit records become events of their own, with the line as their `line`
+  field and the path of the file as their `path` metadata.
+* An event without an end-of-event record ends once a record of an event two seconds newer
+  arrives. Records of it that arrive later become a separate event.

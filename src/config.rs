@@ -157,9 +157,10 @@ mod tests {
     }
 
     #[test]
-    fn loads_journalctl_source_with_optional_config() {
+    fn loads_sources_with_optional_config() {
         let dir = config_dir(&[
             ("sources/journal.toml", "source_type = \"journalctl\"\n"),
+            ("sources/audit.toml", "source_type = \"auditd\"\n"),
             (
                 "sources/ssh.toml",
                 "source_type = \"journalctl\"\n\n[config]\n\
@@ -173,7 +174,7 @@ mod tests {
 
         assert_eq!(
             config.sources.keys().collect::<Vec<_>>(),
-            ["journal", "ssh"]
+            ["audit", "journal", "ssh"]
         );
     }
 
@@ -214,6 +215,10 @@ mod tests {
             (
                 "source_type = \"journalctl\"\n[config]\nunit = \"ssh\"\n",
                 "unknown field `unit`",
+            ),
+            (
+                "source_type = \"auditd\"\n[config]\nmetadata_fields = [\"tty\"]\n",
+                "invalid metadata field name 'tty'",
             ),
         ];
         for (source, expected) in cases {
