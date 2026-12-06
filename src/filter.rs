@@ -1,6 +1,8 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde::Deserialize;
+
+use crate::source::Event;
 
 /// Contents of an `expected/*.toml` file.
 #[derive(Debug, Deserialize)]
@@ -9,8 +11,11 @@ pub struct FilterConfig {
     id: String,
     source: String,
     reason: String,
-    #[serde(rename = "match")]
-    patterns: Vec<String>,
+    /// Maps each field name to a regex. Nested tables give dotted names.
+    #[serde(rename = "field")]
+    fields: Option<toml::Value>,
+    /// Maps metadata names to regexes, like `fields`.
+    metadata: Option<toml::Value>,
     #[serde(default)]
     thresholds: Thresholds,
 }
@@ -29,12 +34,34 @@ impl Thresholds {
     }
 }
 
-/// Marks the events of one source that match any of its patterns as expected.
+#[derive(Debug)]
+struct Matcher {
+    name: String,
+    /// Anchored at both ends, so that it has to match the whole value.
+    regex: Regex,
+}
+
+/// Marks the events of one source as expected. An event is expected if every value of every
+/// field has a field matcher that matches it, every metadata value that has a metadata matcher
+/// matches it, and every matcher matched at least one value. Anything else is unexpected, so that
+/// a filter never covers more than it spells out.
 #[derive(Debug)]
 pub struct Filter {
     id: String,
     source: String,
-    patterns: Vec<Regex>,
+    /// Sorted by name, as are `metadata`.
+    fields: Vec<Matcher>,
+    metadata: Vec<Matcher>,
+}
+
+/// The result of applying a filter to an event.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome<'a> {
+    /// The name and value of each named group that was captured.
+    Expected(Vec<(&'a str, &'a str)>),
+    /// Every matcher matched, but the event has fields that the filter has no matcher for.
+    UnlistedFields(Vec<&'a str>),
+    NotExpected,
 }
 
 impl Filter {
@@ -43,29 +70,40 @@ impl Filter {
             id,
             source,
             reason,
-            patterns,
+            fields,
+            metadata,
             thresholds,
         } = config;
         ensure!(!id.is_empty(), "filter id is empty");
         ensure!(!reason.trim().is_empty(), "filter '{id}' has no reason");
-        ensure!(!patterns.is_empty(), "filter '{id}' has no match patterns");
         // Limits cannot be enforced yet. They are rejected rather than ignored, so that a filter
         // never accepts more than its author meant
         ensure!(
             thresholds.is_unlimited(),
             "filter '{id}' has thresholds, which are not supported yet"
         );
-        let patterns = patterns
+        let mut groups = Vec::new();
+        let fields = matchers(&id, "field", fields, &mut groups)?;
+        let metadata = matchers(&id, "metadata", metadata, &mut groups)?;
+        ensure!(
+            !fields.is_empty() || !metadata.is_empty(),
+            "filter '{id}' has no matchers"
+        );
+        // A name is never both a field and metadata, so such a filter could never match
+        if let Some(matcher) = metadata
             .iter()
-            .map(|pattern| {
-                Regex::new(pattern)
-                    .with_context(|| format!("filter '{id}' has an invalid match pattern"))
-            })
-            .collect::<Result<_>>()?;
+            .find(|matcher| find(&fields, &matcher.name).is_some())
+        {
+            bail!(
+                "filter '{id}' has both a field and a metadata matcher for '{}'",
+                matcher.name
+            );
+        }
         Ok(Self {
             id,
             source,
-            patterns,
+            fields,
+            metadata,
         })
     }
 
@@ -78,94 +116,293 @@ impl Filter {
         &self.source
     }
 
-    /// Returns `None` if the message does not match. Otherwise returns the name and value of each
-    /// named group captured by the first pattern that matches.
-    pub fn captures<'a>(&'a self, message: &'a str) -> Option<Vec<(&'a str, &'a str)>> {
-        self.patterns.iter().find_map(|pattern| {
-            let captures = pattern.captures(message)?;
-            let named = pattern
-                .capture_names()
-                .flatten()
-                .filter_map(|name| Some((name, captures.name(name)?.as_str())))
-                .collect();
-            Some(named)
-        })
+    pub fn apply<'a>(&'a self, event: &'a Event) -> Outcome<'a> {
+        let mut fields_used = vec![false; self.fields.len()];
+        let mut metadata_used = vec![false; self.metadata.len()];
+        let mut captures = Vec::new();
+        let mut unlisted = Vec::new();
+        let values = (event.fields.iter().map(|value| (value, true)))
+            .chain(event.metadata.iter().map(|value| (value, false)));
+        for ((name, value), is_field) in values {
+            let (matchers, used) = if is_field {
+                (&self.fields, &mut fields_used)
+            } else {
+                (&self.metadata, &mut metadata_used)
+            };
+            let Some(index) = find(matchers, name) else {
+                if is_field && !unlisted.contains(&name.as_ref()) {
+                    unlisted.push(name.as_ref());
+                }
+                continue;
+            };
+            used[index] = true;
+            let regex = &matchers[index].regex;
+            let Some(captured) = regex.captures(value) else {
+                return Outcome::NotExpected;
+            };
+            captures.extend(
+                regex
+                    .capture_names()
+                    .flatten()
+                    .filter_map(|group| Some((group, captured.name(group)?.as_str()))),
+            );
+        }
+        if fields_used.contains(&false) || metadata_used.contains(&false) {
+            Outcome::NotExpected
+        } else if !unlisted.is_empty() {
+            Outcome::UnlistedFields(unlisted)
+        } else {
+            Outcome::Expected(captures)
+        }
     }
+}
+
+fn find(matchers: &[Matcher], name: &str) -> Option<usize> {
+    matchers
+        .binary_search_by(|matcher| matcher.name.as_str().cmp(name))
+        .ok()
+}
+
+/// Compiles the `[field]` or `[metadata]` table of a filter into matchers, sorted by name.
+/// `groups` collects the capture group names of the filter, which must be unique.
+fn matchers(
+    id: &str,
+    table_name: &str,
+    table: Option<toml::Value>,
+    groups: &mut Vec<String>,
+) -> Result<Vec<Matcher>> {
+    let Some(table) = table else {
+        return Ok(Vec::new());
+    };
+    let toml::Value::Table(table) = table else {
+        bail!(
+            "filter '{id}': {table_name} must be a table that maps each {table_name} name to a \
+             regex, such as [{table_name}] followed by name = '...'"
+        );
+    };
+    let mut patterns = Vec::new();
+    flatten("", table, &mut patterns).with_context(|| format!("filter '{id}': [{table_name}]"))?;
+
+    let mut matchers = Vec::new();
+    for (name, pattern) in patterns {
+        let context = || format!("filter '{id}' has an invalid regex for {table_name} '{name}'");
+        // Checked on its own first, so that the anchors cannot change how it parses
+        let regex = Regex::new(&pattern).with_context(context)?;
+        for group in regex.capture_names().flatten() {
+            ensure!(
+                !groups.contains(&group.to_owned()),
+                "filter '{id}' uses the capture group name '{group}' more than once"
+            );
+            groups.push(group.to_owned());
+        }
+        let regex = Regex::new(&format!("^(?:{pattern})$")).with_context(context)?;
+        matchers.push(Matcher { name, regex });
+    }
+    matchers.sort_by(|a, b| a.name.cmp(&b.name));
+    if let Some(pair) = matchers
+        .windows(2)
+        .find(|pair| pair[0].name == pair[1].name)
+    {
+        bail!(
+            "filter '{id}' has more than one {table_name} matcher for '{}'",
+            pair[0].name
+        );
+    }
+    Ok(matchers)
+}
+
+/// Collects the regexes of a matcher table, giving a nested table's entries dotted names.
+fn flatten(prefix: &str, table: toml::Table, out: &mut Vec<(String, String)>) -> Result<()> {
+    for (key, value) in table {
+        let name = if prefix.is_empty() {
+            key
+        } else {
+            format!("{prefix}.{key}")
+        };
+        match value {
+            toml::Value::String(pattern) => out.push((name, pattern)),
+            toml::Value::Table(table) => flatten(&name, table, out)?,
+            other => bail!(
+                "the matcher for '{name}' must be a regex string, not {}",
+                other.type_str()
+            ),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use super::*;
 
     fn filter(toml: &str) -> Result<Filter> {
-        Filter::new(toml::from_str(toml).unwrap())
+        let body = format!("id = \"x\"\nsource = \"auth\"\nreason = \"r\"\n{toml}");
+        Filter::new(toml::from_str(&body).unwrap())
+    }
+
+    fn event(fields: &[(&'static str, &str)], metadata: &[(&'static str, &str)]) -> Event {
+        let values = |values: &[(&'static str, &str)]| {
+            values
+                .iter()
+                .map(|&(name, value)| (Cow::Borrowed(name), value.to_owned()))
+                .collect()
+        };
+        Event {
+            fields: values(fields),
+            metadata: values(metadata),
+        }
     }
 
     #[test]
-    fn matches_any_pattern() {
+    fn requires_a_matching_matcher_for_every_field() {
         let filter = filter(
             r#"
-            id = "session"
-            source = "auth"
-            reason = "Routine logins"
-            match = ['session opened for user (?P<user>\w+)', '^session closed$']
+            [field]
+            line = 'session opened for user (?P<user>\w+)'
             "#,
         )
         .unwrap();
 
-        assert_eq!(filter.id(), "session");
+        assert_eq!(filter.id(), "x");
         assert_eq!(filter.source(), "auth");
+        let opened = event(&[("line", "session opened for user alice")], &[]);
         assert_eq!(
-            filter.captures("pam: session opened for user alice"),
-            Some(vec![("user", "alice")])
+            filter.apply(&opened),
+            Outcome::Expected(vec![("user", "alice")])
         );
-        assert_eq!(filter.captures("session closed"), Some(vec![]));
-        assert_eq!(filter.captures("session closed for user alice"), None);
+        // The whole value has to match
+        let longer = event(&[("line", "pam: session opened for user alice")], &[]);
+        assert_eq!(filter.apply(&longer), Outcome::NotExpected);
+        let extra = event(
+            &[("line", "session opened for user alice"), ("tty", "pts/0")],
+            &[],
+        );
+        assert_eq!(filter.apply(&extra), Outcome::UnlistedFields(vec!["tty"]));
+    }
+
+    #[test]
+    fn matches_metadata_only_when_named() {
+        let with_path =
+            filter("[field]\nline = 'ok'\n[metadata]\npath = '/var/log/app\\.log'").unwrap();
+
+        let matching = event(&[("line", "ok")], &[("path", "/var/log/app.log")]);
+        assert_eq!(with_path.apply(&matching), Outcome::Expected(vec![]));
+        let other_file = event(&[("line", "ok")], &[("path", "/tmp/app.log")]);
+        assert_eq!(with_path.apply(&other_file), Outcome::NotExpected);
+        // A matcher for something that the event lacks never matches
+        let no_path = event(&[("line", "ok")], &[]);
+        assert_eq!(with_path.apply(&no_path), Outcome::NotExpected);
+
+        let line_only = filter("[field]\nline = 'ok'").unwrap();
+        assert_eq!(line_only.apply(&other_file), Outcome::Expected(vec![]));
+
+        // A matcher only looks at its own kind of value
+        let path_as_field = filter("[field]\nline = 'ok'\npath = '.*'").unwrap();
+        assert_eq!(path_as_field.apply(&matching), Outcome::NotExpected);
+    }
+
+    #[test]
+    fn requires_every_value_of_a_repeated_field_to_match() {
+        let filter = filter("[field]\nname = '/etc/(?P<file>\\w+)'").unwrap();
+
+        let both = event(&[("name", "/etc/hosts"), ("name", "/etc/passwd")], &[]);
+        assert_eq!(
+            filter.apply(&both),
+            Outcome::Expected(vec![("file", "hosts"), ("file", "passwd")])
+        );
+        let one = event(
+            &[("name", "/etc/hosts"), ("name", "/root/.ssh/id_rsa")],
+            &[],
+        );
+        assert_eq!(filter.apply(&one), Outcome::NotExpected);
+    }
+
+    #[test]
+    fn nested_tables_give_dotted_names() {
+        let filter = filter(
+            r#"
+            [field]
+            "PATH.name" = '/etc/hosts'
+            [field.SYSCALL]
+            exe = '/usr/bin/cat'
+            "#,
+        )
+        .unwrap();
+
+        let matching = event(
+            &[("SYSCALL.exe", "/usr/bin/cat"), ("PATH.name", "/etc/hosts")],
+            &[],
+        );
+        assert_eq!(filter.apply(&matching), Outcome::Expected(vec![]));
     }
 
     #[test]
     fn omits_groups_that_did_not_participate() {
-        let filter = filter(
-            r#"
-            id = "login"
-            source = "auth"
-            reason = "Routine logins"
-            match = ['^login(?: by (?P<user>\w+))?$']
-            "#,
-        )
-        .unwrap();
+        let filter = filter("[field]\nline = 'login(?: by (?P<user>\\w+))?'").unwrap();
 
-        assert_eq!(filter.captures("login"), Some(vec![]));
+        assert_eq!(
+            filter.apply(&event(&[("line", "login")], &[])),
+            Outcome::Expected(vec![])
+        );
     }
 
     #[test]
     fn rejects_invalid_filters() {
         let cases = [
-            ("match = ['(']", "invalid match pattern"),
-            ("match = []", "no match patterns"),
+            ("[field]\nline = '('", "invalid regex for field 'line'"),
+            // Unbalanced on its own, although valid once anchored
+            ("[field]\nline = 'a)|(b'", "invalid regex for field 'line'"),
+            ("[field]\n[metadata]", "no matchers"),
+            ("field = ['a']", "field must be a table"),
             (
-                "match = ['a']\n[thresholds]\nmax_per_hour = 2",
+                "metadata = 'b'\n[field]\nline = 'a'",
+                "metadata must be a table",
+            ),
+            (
+                "[field]\nline = 'a'\n[metadata]\nline = 'b'",
+                "both a field and a metadata matcher for 'line'",
+            ),
+            (
+                "[field]\nline = 'a'\n[metadata]\npath = '('",
+                "invalid regex for metadata 'path'",
+            ),
+            (
+                "[field]\nline = '(?P<g>a)'\n[metadata]\npath = '(?P<g>b)'",
+                "capture group name 'g' more than once",
+            ),
+            ("[field]\nline = 1", "must be a regex string, not integer"),
+            (
+                "[field]\n\"A.b\" = 'x'\n[field.A]\nb = 'y'",
+                "more than one field matcher for 'A.b'",
+            ),
+            (
+                "[field]\na = '(?P<g>x)'\nb = '(?P<g>y)'",
+                "capture group name 'g' more than once",
+            ),
+            (
+                "[field]\nline = 'a'\n[thresholds]\nmax_per_hour = 2",
                 "not supported yet",
             ),
             (
-                "match = ['a']\n[thresholds]\nmax_per_day = 4",
+                "[field]\nline = 'a'\n[thresholds]\nmax_per_day = 4",
                 "not supported yet",
             ),
         ];
         for (body, expected) in cases {
-            let toml = format!("id = \"x\"\nsource = \"auth\"\nreason = \"r\"\n{body}");
-            let err = filter(&toml).unwrap_err();
-            assert!(err.to_string().contains(expected), "{err}");
+            let err = format!("{:#}", filter(body).unwrap_err());
+            assert!(err.contains(expected), "{err}");
         }
 
-        let err =
-            filter("id = \"x\"\nsource = \"auth\"\nreason = \" \"\nmatch = ['a']").unwrap_err();
+        let toml = "id = \"x\"\nsource = \"auth\"\nreason = \" \"\n[field]\nline = 'a'";
+        let err = Filter::new(toml::from_str(toml).unwrap()).unwrap_err();
         assert!(err.to_string().contains("no reason"), "{err}");
     }
 
     #[test]
     fn rejects_unknown_threshold() {
-        let toml = "id = \"x\"\nsource = \"auth\"\nreason = \"r\"\nmatch = ['a']\n\
+        let toml = "id = \"x\"\nsource = \"auth\"\nreason = \"r\"\n[field]\nline = 'a'\n\
                     [thresholds]\nmax_per_minute = 1";
 
         let err = toml::from_str::<FilterConfig>(toml).unwrap_err();

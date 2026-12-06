@@ -53,14 +53,30 @@ file_pattern = "/var/log/auth.*"
 id = "sshd-publickey"
 source = "auth"
 reason = "Key based logins from the internal network"
-match = ['sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from 10\.']
+
+[field]
+line = '.* sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+) port \d+ ssh2'
 ```
 
 * The name of a source is the name of its file, without the `.toml` extension.
-* A `logfile` source produces one event per line. Matching files are read least recently
-  modified first, and files ending in `.gz` are decompressed.
-* An event is expected if any regex in the `match` list of any filter of its source matches it.
-  Regexes are not anchored, and are matched against the whole line.
+* A source turns each log entry into an event, made of named **fields** and **metadata**. Fields
+  are what the entry says. Metadata is where and when it was logged, and varies between otherwise
+  identical entries. A name can occur more than once in an event.
+* A `logfile` source produces one event per line, with the line as its `line` field and the path
+  of the file as its `path` metadata. Matching files are read least recently modified first, and
+  files ending in `.gz` are decompressed.
+* The `[field]` table of a filter maps field names to regexes, and the `[metadata]` table maps
+  metadata names to regexes. Each regex has to match the whole value. Nested tables give dotted
+  names: `[field.SYSCALL]` followed by `exe = '...'` matches the field `SYSCALL.exe`.
+* An event is expected by a filter if every field of the event has a field matcher, every
+  matcher matches every value of its name, and every matcher has at least one value in the
+  event. Metadata needs no matcher, but a filter can add one, such as `[metadata]` followed by
+  `path = '/var/log/auth\.log'`. An event that no filter expects is unexpected, including an
+  event with a field that a filter did not foresee.
+* In the output, each unexpected event is a line `event` followed by its values, one per line,
+  with metadata marked `[metadata]`. For each filter, the summary also counts the near misses:
+  unexpected events that the filter would have expected, if it had matchers for all of their
+  fields.
 
 ## License
 

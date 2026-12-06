@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::config::Config;
-use crate::filter::Filter;
-use crate::source::Source;
+use crate::filter::{Filter, Outcome};
+use crate::source::{Event, Source};
 
 /// Directory, in the configuration directory, that holds the output of a run. It is kept apart
 /// from the configuration so that the Codex sandbox can make it writable, which lets Codex run
@@ -18,8 +18,8 @@ pub const OUTPUT_DIR: &str = "output";
 /// Name of the file, in the output directory, that a run writes its output to.
 pub const OUTPUT_FILE: &str = "output.txt";
 
-/// Number of values listed in the summary for each named capture group.
-const TOP_CAPTURES: usize = 5;
+/// Number of values listed in the summary for each named capture group, and of unlisted fields.
+const TOP_VALUES: usize = 5;
 
 /// What a run reports on the console. Log content is untrusted and is only ever written to the
 /// output file, so this must not hold anything that is derived from it.
@@ -99,10 +99,15 @@ fn process<'a>(
         summary.events += 1;
         // Every filter is tried, so that each filter's statistics cover all the events it matches
         let mut expected = false;
-        for (filter, stats) in &mut summary.filters {
-            if let Some(captures) = filter.captures(&event.message) {
-                expected = true;
-                stats.record(&captures);
+        let mut near_misses = Vec::new();
+        for (index, (filter, stats)) in summary.filters.iter_mut().enumerate() {
+            match filter.apply(&event) {
+                Outcome::Expected(captures) => {
+                    expected = true;
+                    stats.record(&captures);
+                }
+                Outcome::UnlistedFields(names) => near_misses.push((index, names)),
+                Outcome::NotExpected => {}
             }
         }
         if !expected {
@@ -110,13 +115,29 @@ fn process<'a>(
                 writeln!(out, "=== {name}: unexpected events ===")?;
             }
             summary.unexpected += 1;
-            writeln!(out, "{}", sanitize(&event.message))?;
+            write_event(&event, out)?;
+            for (index, names) in near_misses {
+                summary.filters[index].1.record_near_miss(&names);
+            }
         }
     }
     if summary.unexpected > 0 {
         writeln!(out)?;
     }
     Ok(summary)
+}
+
+/// Writes an event as a line `event`, followed by one indented line per value: the metadata,
+/// marked as such, and then the fields. Sanitizing keeps every value on its own line.
+fn write_event(event: &Event, out: &mut dyn Write) -> Result<()> {
+    writeln!(out, "event")?;
+    for (name, value) in &event.metadata {
+        writeln!(out, "  {} [metadata]: {}", sanitize(name), sanitize(value))?;
+    }
+    for (name, value) in &event.fields {
+        writeln!(out, "  {}: {}", sanitize(name), sanitize(value))?;
+    }
+    Ok(())
 }
 
 struct SourceSummary<'a> {
@@ -138,21 +159,34 @@ impl SourceSummary<'_> {
         for (filter, stats) in &self.filters {
             writeln!(out, "  {}: {}", filter.id(), count_events(stats.events))?;
             for (group, values) in &stats.captures {
-                let mut values: Vec<_> = values.iter().collect();
-                values.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-                let mut top: Vec<_> = values
-                    .iter()
-                    .take(TOP_CAPTURES)
-                    .map(|(value, count)| format!("{} ({count})", sanitize(value)))
-                    .collect();
-                if values.len() > TOP_CAPTURES {
-                    top.push(format!("{} more", values.len() - TOP_CAPTURES));
-                }
-                writeln!(out, "    {group}: {}", top.join(", "))?;
+                writeln!(out, "    {group}: {}", top_values(values))?;
+            }
+            if stats.near_misses > 0 {
+                writeln!(
+                    out,
+                    "    near misses: {}, with fields that it has no matcher for: {}",
+                    count_events(stats.near_misses),
+                    top_values(&stats.unlisted)
+                )?;
             }
         }
         Ok(())
     }
+}
+
+/// Lists the most frequent values, with their counts.
+fn top_values(values: &HashMap<String, u64>) -> String {
+    let mut values: Vec<_> = values.iter().collect();
+    values.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let mut top: Vec<_> = values
+        .iter()
+        .take(TOP_VALUES)
+        .map(|(value, count)| format!("{} ({count})", sanitize(value)))
+        .collect();
+    if values.len() > TOP_VALUES {
+        top.push(format!("{} more", values.len() - TOP_VALUES));
+    }
+    top.join(", ")
 }
 
 #[derive(Default)]
@@ -160,6 +194,11 @@ struct FilterStats {
     events: u64,
     /// Number of times that each value was captured, keyed by the name of the capture group.
     captures: BTreeMap<String, HashMap<String, u64>>,
+    /// Unexpected events that the filter would have matched, but for fields that it lacks a
+    /// matcher for.
+    near_misses: u64,
+    /// Number of near misses that had each of those fields.
+    unlisted: HashMap<String, u64>,
 }
 
 impl FilterStats {
@@ -168,6 +207,13 @@ impl FilterStats {
         for &(group, value) in captures {
             let values = self.captures.entry(group.to_owned()).or_default();
             *values.entry(value.to_owned()).or_default() += 1;
+        }
+    }
+
+    fn record_near_miss(&mut self, unlisted: &[&str]) {
+        self.near_misses += 1;
+        for &name in unlisted {
+            *self.unlisted.entry(name.to_owned()).or_default() += 1;
         }
     }
 }
@@ -221,9 +267,21 @@ mod tests {
         );
     }
 
+    fn filter(dir: &TempDir, id: &str, source: &str, line: &str) {
+        write(
+            dir,
+            &format!("expected/{id}.toml"),
+            &format!(
+                "id = \"{id}\"\nsource = \"{source}\"\nreason = \"r\"\n[field]\nline = '{line}'\n"
+            ),
+        );
+    }
+
+    /// Returns the output, with the directory removed from the paths of the log files.
     fn run_to_string(dir: &TempDir) -> String {
         let status = run(dir.path()).unwrap();
-        fs::read_to_string(status.output_path).unwrap()
+        let output = fs::read_to_string(status.output_path).unwrap();
+        output.replace(&format!("{}/", dir.path().display()), "")
     }
 
     #[test]
@@ -240,36 +298,29 @@ mod tests {
              sudo: mallory : command not allowed\n",
         );
         logfile_source(&dir, "web", "GET /\n");
-        write(
+        filter(
             &dir,
-            "expected/ssh.toml",
-            "id = \"ssh-publickey\"\n\
-             source = \"auth\"\n\
-             reason = \"Key based logins from the internal network\"\n\
-             match = ['^sshd: Accepted publickey for (?P<user>\\w+) from (?P<ip>10\\.[\\d.]+)$']\n",
+            "ssh-publickey",
+            "auth",
+            r"sshd: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.[\d.]+)",
         );
-        write(
+        filter(
             &dir,
-            "expected/cron.toml",
-            "id = \"cron-session\"\n\
-             source = \"auth\"\n\
-             reason = \"Scheduled jobs\"\n\
-             match = ['^CRON: session (opened|closed) for user root$']\n",
+            "cron-session",
+            "auth",
+            "CRON: session (opened|closed) for user root",
         );
-        write(
-            &dir,
-            "expected/web.toml",
-            "id = \"web-index\"\n\
-             source = \"web\"\n\
-             reason = \"Public page\"\n\
-             match = ['^GET /$']\n",
-        );
+        filter(&dir, "web-index", "web", "GET /");
 
         assert_eq!(
             run_to_string(&dir),
             "=== auth: unexpected events ===\n\
-             sshd: Failed password for root from 203.0.113.9\n\
-             sudo: mallory : command not allowed\n\
+             event\n\
+             \x20 path [metadata]: logs/auth.log\n\
+             \x20 line: sshd: Failed password for root from 203.0.113.9\n\
+             event\n\
+             \x20 path [metadata]: logs/auth.log\n\
+             \x20 line: sudo: mallory : command not allowed\n\
              \n\
              === Summary ===\n\
              auth: 6 events, 2 unexpected\n\
@@ -287,16 +338,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "auth", "hello\n");
         logfile_source(&dir, "web", "hello\n");
-        write(
-            &dir,
-            "expected/hello.toml",
-            "id = \"hello\"\nsource = \"web\"\nreason = \"Greeting\"\nmatch = ['^hello$']\n",
-        );
+        filter(&dir, "hello", "web", "hello");
 
         assert_eq!(
             run_to_string(&dir),
             "=== auth: unexpected events ===\n\
-             hello\n\
+             event\n\
+             \x20 path [metadata]: logs/auth.log\n\
+             \x20 line: hello\n\
              \n\
              === Summary ===\n\
              auth: 1 event, 1 unexpected\n\
@@ -313,11 +362,7 @@ mod tests {
             "app",
             "id 1\nid 2\nid 3\nid 4\nid 5\nid 6\nid 7\nid 7\n",
         );
-        write(
-            &dir,
-            "expected/id.toml",
-            "id = \"ids\"\nsource = \"app\"\nreason = \"Identifiers\"\nmatch = ['^id (?P<id>\\d)$']\n",
-        );
+        filter(&dir, "ids", "app", r"id (?P<id>\d)");
 
         assert_eq!(
             run_to_string(&dir),
@@ -329,24 +374,61 @@ mod tests {
     }
 
     #[test]
+    fn filter_can_match_metadata() {
+        let dir = TempDir::new().unwrap();
+        logfile_source(&dir, "app", "ok\n");
+        write(
+            &dir,
+            "expected/elsewhere.toml",
+            "id = \"elsewhere\"\nsource = \"app\"\nreason = \"r\"\n\
+             [field]\nline = 'ok'\n[metadata]\npath = '/var/log/app\\.log'\n",
+        );
+
+        let output = run_to_string(&dir);
+
+        assert!(output.contains("app: 1 event, 1 unexpected\n"), "{output}");
+    }
+
+    #[test]
+    fn reports_filters_that_lack_matchers_for_fields() {
+        let dir = TempDir::new().unwrap();
+        logfile_source(&dir, "app", "ok\n");
+        write(
+            &dir,
+            "expected/narrow.toml",
+            "id = \"narrow\"\nsource = \"app\"\nreason = \"r\"\n[field]\n[metadata]\npath = '.*'\n",
+        );
+
+        let output = run_to_string(&dir);
+
+        assert!(
+            output.ends_with(
+                "app: 1 event, 1 unexpected\n\
+                 \x20 narrow: 0 events\n\
+                 \x20   near misses: 1 event, with fields that it has no matcher for: line (1)\n"
+            ),
+            "{output}"
+        );
+    }
+
+    #[test]
     fn escapes_control_characters() {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app", "a\x1b[2Kb\rc\td\n");
 
         let output = run_to_string(&dir);
 
-        assert!(output.contains("\na\\u{1b}[2Kb\\rc\td\n"), "{output}");
+        assert!(
+            output.contains("\n  line: a\\u{1b}[2Kb\\rc\td\n"),
+            "{output}"
+        );
     }
 
     #[test]
     fn reports_status_and_replaces_previous_output() {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app", "ok\nsurprise\x1b[2K\nok\n");
-        write(
-            &dir,
-            "expected/ok.toml",
-            "id = \"ok\"\nsource = \"app\"\nreason = \"Heartbeat\"\nmatch = ['^ok$']\n",
-        );
+        filter(&dir, "ok", "app", "ok");
         write(
             &dir,
             "output/output.txt",
@@ -364,9 +446,11 @@ mod tests {
             )
         );
         assert_eq!(
-            fs::read_to_string(output_path).unwrap(),
+            run_to_string(&dir),
             "=== app: unexpected events ===\n\
-             surprise\\u{1b}[2K\n\
+             event\n\
+             \x20 path [metadata]: logs/app.log\n\
+             \x20 line: surprise\\u{1b}[2K\n\
              \n\
              === Summary ===\n\
              app: 3 events, 1 unexpected\n\

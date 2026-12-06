@@ -1,13 +1,19 @@
 mod logfile;
 
+use std::borrow::Cow;
+
 use anyhow::Result;
 use serde::Deserialize;
 
-/// A single log entry.
+/// A single log entry, as named values. A name may occur more than once, and is never both a
+/// field and metadata. All values are untrusted: they may be attacker controlled.
 #[derive(Debug)]
 pub struct Event {
-    /// The text that filters are matched against. Untrusted: it may be attacker controlled.
-    pub message: String,
+    /// What the entry says. A filter only expects the event if it has a matcher for every field.
+    pub fields: Vec<(Cow<'static, str>, String)>,
+    /// Where and when the entry was logged, such as a file path or a timestamp, which varies
+    /// between otherwise identical entries. Filters may match it, but need not.
+    pub metadata: Vec<(Cow<'static, str>, String)>,
 }
 
 pub type Events<'a> = Box<dyn Iterator<Item = Result<Event>> + 'a>;
