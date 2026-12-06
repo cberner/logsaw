@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
+use std::io;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -22,7 +23,8 @@ pub const OUTPUT_FILE: &str = "output.txt";
 const TOP_VALUES: usize = 5;
 
 /// What a run reports on the console. Log content is untrusted and is only ever written to the
-/// output file, so this must not hold anything that is derived from it.
+/// output file, so this must not hold anything that is derived from it. The `run_with_codex`
+/// helper reads the number of unexpected events from the first line.
 pub struct Status {
     events: u64,
     unexpected: u64,
@@ -49,7 +51,7 @@ pub fn run(config_dir: &Path) -> Result<Status> {
     fs::create_dir_all(&output_dir)
         .with_context(|| format!("failed to create {}", output_dir.display()))?;
     let output_path = output_dir.join(OUTPUT_FILE);
-    let file = File::create(&output_path)
+    let file = create_output_file(&output_path)
         .with_context(|| format!("failed to create {}", output_path.display()))?;
     let mut out = BufWriter::new(file);
 
@@ -74,6 +76,18 @@ pub fn run(config_dir: &Path) -> Result<Status> {
         unexpected: summaries.iter().map(|summary| summary.unexpected).sum(),
         output_path,
     })
+}
+
+/// Replaces the output file with a new one. Codex can write to the output directory, but logsaw
+/// also runs outside its sandbox, so an existing entry is removed rather than written through: it
+/// may be a link to a file elsewhere.
+fn create_output_file(path: &Path) -> io::Result<File> {
+    if let Err(err) = fs::remove_file(path)
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        return Err(err);
+    }
+    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
 /// Writes the unexpected events of a source as they are read, rather than collecting them, since
@@ -469,6 +483,34 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dir.path().join("output/output.txt")).unwrap(),
             "output of an earlier run\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaces_link_instead_of_writing_through_it() {
+        let dir = TempDir::new().unwrap();
+        logfile_source(&dir, "app", "surprise\n");
+        write(&dir, "elsewhere.txt", "keep me\n");
+        fs::create_dir(dir.path().join("output")).unwrap();
+        std::os::unix::fs::symlink(
+            dir.path().join("elsewhere.txt"),
+            dir.path().join("output/output.txt"),
+        )
+        .unwrap();
+
+        run(dir.path()).unwrap();
+
+        let output_path = dir.path().join("output/output.txt");
+        assert!(!output_path.is_symlink());
+        assert!(
+            fs::read_to_string(output_path)
+                .unwrap()
+                .contains("surprise")
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("elsewhere.txt")).unwrap(),
+            "keep me\n"
         );
     }
 }
