@@ -15,6 +15,7 @@ flate2 = "1.1.11"
 glob = "0.3.4"
 regex = "1.13.2"
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
 [dev-dependencies]

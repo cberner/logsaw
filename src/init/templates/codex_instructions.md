@@ -82,6 +82,12 @@ match = ['sshd\[\d+\]: Accepted publickey for (?P<user>\w+) from (?P<ip>10\.\S+)
   on.
 * Capture the parts that vary, such as users and addresses, in named groups. They are counted in
   the summary.
+* An event of a `journalctl` source has the form
+  `<time> <_SYSTEMD_UNIT> <_UID> <SYSLOG_IDENTIFIER>[<_PID>]: <MESSAGE>`, with `-` for a missing
+  field. journald sets the time, the unit and the uid itself, but any process can choose its
+  identifier and message. Anchor the unit and the uid, as in
+  `'^\S+ ssh\.service 0 sshd\[\d+\]: Accepted publickey '`, so that a process of another unit
+  or user cannot imitate the event.
 * Do not use `[thresholds]`. They are not supported yet.
 
 ## When you are done

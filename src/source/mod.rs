@@ -1,3 +1,4 @@
+mod journalctl;
 mod logfile;
 
 use anyhow::Result;
@@ -18,22 +19,47 @@ pub trait Source {
     fn events(&self) -> Result<Events<'_>>;
 }
 
-/// Contents of a `sources/*.toml` file. There is one variant per supported `source_type`.
+/// Contents of a `sources/*.toml` file. There is one variant per supported `source_type`, with
+/// the contents of the `[config]` table, which is optional for source types that need none.
 #[derive(Debug, Deserialize)]
-#[serde(
-    tag = "source_type",
-    content = "config",
-    rename_all = "lowercase",
-    deny_unknown_fields
-)]
+#[serde(try_from = "RawSourceConfig")]
 pub enum SourceConfig {
     Logfile(logfile::Config),
+    Journalctl(journalctl::Config),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SourceType {
+    Logfile,
+    Journalctl,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSourceConfig {
+    source_type: SourceType,
+    #[serde(default)]
+    config: toml::Table,
+}
+
+impl TryFrom<RawSourceConfig> for SourceConfig {
+    type Error = toml::de::Error;
+
+    fn try_from(raw: RawSourceConfig) -> Result<Self, Self::Error> {
+        let config = toml::Value::Table(raw.config);
+        Ok(match raw.source_type {
+            SourceType::Logfile => Self::Logfile(Deserialize::deserialize(config)?),
+            SourceType::Journalctl => Self::Journalctl(Deserialize::deserialize(config)?),
+        })
+    }
 }
 
 impl SourceConfig {
     pub fn build(self) -> Result<Box<dyn Source>> {
         Ok(match self {
             Self::Logfile(config) => Box::new(logfile::Logfile::new(config)?),
+            Self::Journalctl(config) => Box::new(journalctl::Journalctl::new(config)?),
         })
     }
 }
