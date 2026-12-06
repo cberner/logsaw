@@ -6,7 +6,9 @@ logsaw is a log analysis tool designed to be used by an AI security agent.
 
 Its configuration connects it to a set of log sources, optional metadata about those sources,
 and optional instructions and metadata about the environment. It also contains a set of
-"expected" filters that whitelist log lines.
+"expected" filters that whitelist log events.
+
+Log sources produce events, which consist of fields and metadata. "expected" filters must match all fields, and optionally may match metadata.
 
 It is recommended to store the configuration and state in a git repo. The logsaw state
 tracks the position in each log up to which the user has reviewed and marked.
@@ -48,6 +50,9 @@ logsaw config/state directory. It also populates the directory with helper scrip
 execute Codex as the AI security analyst. The helper script is described in more detail in
 [codex_helper.md](./codex_helper.md).
 
+If the "codex" binary is available, "init" also prompts the user to automatically configure
+sources using Codex.
+
 
 ## Configuration
 
@@ -75,12 +80,15 @@ Directory of .toml files configuring the expected filters. Named groups may be i
 the matcher regex, top matches will be reported in the statistics for this rule.
 
 ```toml
-# filters/apt.toml
+# expected/apt.toml
 
 id = "apt-daily-start"
 source = "example_journal"
 reason = "Routine automatic package maintenance"
-match = ['^Starting Daily apt download activities.*$']
+
+[field]
+MESSAGE = '^Starting Daily apt download activities.*$'
+#...
 
 [thresholds]
 max_per_hour = 2
