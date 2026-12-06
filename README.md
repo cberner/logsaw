@@ -16,6 +16,14 @@ with the helpers that run the Codex CLI as the AI security analyst:
 
 If the directory is a git repository, `init` also adds `output/` to its `.gitignore`.
 
+If the Codex CLI is on the `PATH` and `init` runs in a terminal, it finally offers to have Codex
+propose log sources. Codex looks for the logs on the host that `sources/` does not cover yet, and
+writes a source file for each into a temporary directory. `init` then shows each valid proposal
+and asks whether to add it to `sources/`. Codex runs with the same sandbox flags as
+`run_with_codex`, except that the temporary directory is the only directory that it can write to.
+Its output goes to a log file in the temporary directory rather than to the terminal, and the
+directory is kept if Codex fails.
+
 `logsaw init --force` also runs in a directory that is not empty. Use it to update the helpers in
 an existing logsaw directory: it overwrites `justfile` and `codex_instructions.md`, creates any
 directory that is missing, and keeps every other file.

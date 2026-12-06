@@ -11,6 +11,14 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `.gitignore`. A directory further down in a repository is not detected. `--force` skips the
   emptiness check and overwrites the helpers, to update an existing directory. Directories that
   were initialized before the output moved keep a stale `/output.txt` line in `.gitignore`.
+* `init` source discovery (`src/init/discover.rs`): if `codex` is on the `PATH` and stdin is a
+  terminal, `init` offers to have Codex propose sources. Codex runs in a private temporary
+  directory (its only writable root) with the `run_with_codex` flags minus `--add-dir`, and its
+  output goes to a log file there, never to the terminal. Each proposal is validated (name,
+  size, printable ASCII only, parses and builds as a source) before it is shown, and is copied to
+  `sources/` only if the user accepts it. The design doc says that `init` offers this when
+  `codex` is available; the terminal check and the review of each proposal are not in it. The
+  `codex exec` flags duplicate those of the justfile template, so keep the two in step.
 * `sources/*.toml` with `source_type = "logfile"`.
 * `expected/*.toml` with `id`, `source`, `reason`, and `[field]` and `[metadata]` tables of
   matchers. The human asked for separate tables, so that a filter shows which values are fields.
@@ -37,7 +45,6 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   that limits are never silently ignored. They need a timestamp on `Event`, which no source
   provides yet. It would most likely be typed metadata.
 * `source_type = "journalctl"` and `hosts/`.
-* `init` offering to configure sources with Codex. Another agent is working on it.
 
 ## Layout
 
