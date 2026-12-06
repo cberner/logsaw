@@ -12,7 +12,22 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   emptiness check and overwrites the helpers, to update an existing directory. Directories that
   were initialized before the output moved keep a stale `/output.txt` line in `.gitignore`.
 * `sources/*.toml` with `source_type = "logfile"`.
-* `expected/*.toml` with `id`, `source`, `reason` and `match`.
+* `expected/*.toml` with `id`, `source`, `reason`, and `[field]` and `[metadata]` tables of
+  matchers. The human asked for separate tables, so that a filter shows which values are fields.
+  Events have fields and metadata (`source::Event`), and the matching rules are in the doc
+  comment of `filter::Filter`. Either table may be left out, but not both.
+  The human chose these rules (December 2026), to fail closed: every field needs a matcher,
+  metadata matchers are optional, regexes match the whole value, every value of a repeated name
+  must match, and a matcher for a missing name never matches.
+* What counts as metadata is decided per source type. It is meant for values that the logging
+  system sets and that vary between otherwise identical entries (paths, timestamps, pids). The
+  human decided that values a process chooses may still be metadata where matching them is
+  rarely useful, such as the raw syscall argument registers of auditd. The analyst instructions
+  then have to say when to match them.
+* Sources planned on this model, as one PR each: `journalctl` (native field names, journald's
+  bookkeeping fields such as `__CURSOR`, timestamps, `_BOOT_ID` and `_PID` as metadata) and
+  `auditd` (records grouped per event, names like `SYSCALL.exe`, hex values decoded). Earlier
+  versions of both, which flattened events into one line, were closed unmerged.
 
 ## Not implemented yet
 
@@ -20,8 +35,9 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   position and report the position that it reached.
 * `[thresholds]` on filters. They are parsed, but loading a filter that sets a limit fails, so
   that limits are never silently ignored. They need a timestamp on `Event`, which no source
-  provides yet.
+  provides yet. It would most likely be typed metadata.
 * `source_type = "journalctl"` and `hosts/`.
+* `init` offering to configure sources with Codex. Another agent is working on it.
 
 ## Layout
 
@@ -76,11 +92,21 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 
 ## Decisions the design doc does not cover
 
-* The `expected/` section of the design doc labels its example `filters/apt.toml`. The code
-  reads `expected/`.
-* One filter per file. An event is expected if any `match` regex of any filter of its source
-  matches. Regexes are unanchored, and for `logfile` are matched against the whole line.
+* The design doc says that filters must match all fields and may match metadata, and shows a
+  `[field]` table. The `[metadata]` table, whole-value matching, repeated names, dotted names and
+  the failure of a matcher whose name is missing are not in it. Do not edit the design doc
+  without explicit permission from the human; flag differences instead.
+* A per-filter flag that would let unlisted fields match anything was discussed and not adopted,
+  since it also covers fields that an attacker adds. Undecided alternative: make more of a
+  source's routine fields metadata, possibly with a per-source list in `sources/`, which Codex
+  cannot write.
+* One filter per file. An event is expected if any filter of its source expects it.
+* A capture group name may only be used once per filter, since the summary counts captures by
+  group name.
+* The summary lists each filter's near misses: unexpected events that it would have expected if
+  it had matchers for all their fields. That is the usual reason that a new filter does not work.
 * `logfile` reads matching files in order of modification time and decompresses `.gz` files.
+  `LogFiles` in `logfile.rs` does the reading, for reuse by other file based sources.
 * The design doc does not name the output file. The code writes `output/output.txt` in the
   configuration directory and overwrites it on every run.
 * Control characters in log content are escaped in the output file, since the content is

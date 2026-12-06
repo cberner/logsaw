@@ -116,7 +116,7 @@ mod tests {
     }
 
     fn filter(id: &str, source: &str) -> String {
-        format!("id = \"{id}\"\nsource = \"{source}\"\nreason = \"r\"\nmatch = ['a']\n")
+        format!("id = \"{id}\"\nsource = \"{source}\"\nreason = \"r\"\n[field]\nline = 'a'\n")
     }
 
     fn load_error(files: &[(&str, &str)]) -> String {
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_filters() {
-        let unknown_field = format!("{}colour = \"red\"\n", filter("a", "auth"));
+        let unknown_field = format!("colour = \"red\"\n{}", filter("a", "auth"));
         let cases = [
             (filter("a", "missing"), "unknown source 'missing'"),
             (unknown_field, "unknown field `colour`"),

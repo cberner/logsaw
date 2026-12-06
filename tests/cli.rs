@@ -31,7 +31,8 @@ fn run_uses_configuration_in_current_directory() {
         "id = \"cron-session\"\n\
          source = \"auth\"\n\
          reason = \"Scheduled jobs\"\n\
-         match = ['CRON\\[\\d+\\]: pam_unix\\(cron:session\\): session opened for user (?P<user>\\w+)']\n",
+         [field]\n\
+         line = '.* CRON\\[\\d+\\]: pam_unix\\(cron:session\\): session opened for user (?P<user>\\w+)'\n",
     );
     write(
         &dir,
@@ -55,7 +56,9 @@ fn run_uses_configuration_in_current_directory() {
     assert_eq!(
         fs::read_to_string(output_path).unwrap(),
         "=== auth: unexpected events ===\n\
-         Dec  6 01:20:13 host sshd[4250]: Invalid user admin from 203.0.113.9 port 51822\n\
+         event\n\
+         \x20 path [metadata]: logs/auth.log\n\
+         \x20 line: Dec  6 01:20:13 host sshd[4250]: Invalid user admin from 203.0.113.9 port 51822\n\
          \n\
          === Summary ===\n\
          auth: 2 events, 1 unexpected\n\
