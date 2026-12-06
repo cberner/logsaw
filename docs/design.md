@@ -53,6 +53,11 @@ execute Codex as the AI security analyst. The helper script is described in more
 If the "codex" binary is available, "init" also prompts the user to automatically configure
 sources using Codex.
 
+### logsaw help
+
+Displays information about logsaw, how to use it, and how to configure it. With options to
+get more details on topics such as sources and filters.
+
 
 ## Configuration
 
