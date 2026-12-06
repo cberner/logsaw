@@ -101,6 +101,11 @@ line = '\w+ +\d+ [\d:]+ \S+ sshd\[\d+\]: Accepted publickey for (?P<user>\w+) fr
   on.
 * Capture the parts that vary, such as users and addresses, in named groups. They are counted in
   the summary. A group name can only be used once per filter.
+* An event of a `journalctl` source has the journal's own field names, such as `MESSAGE`,
+  `SYSLOG_IDENTIFIER`, `_UID` and `_SYSTEMD_UNIT`. Any process can log any field whose name does
+  not start with `_`, but journald sets the fields that start with `_` itself. Match the `_`
+  fields that identify the program and user, such as `_SYSTEMD_UNIT`, `_EXE` and `_UID`,
+  narrowly, so that another program or user cannot imitate the event.
 * Do not use `[thresholds]`. They are not supported yet.
 
 ## When you are done

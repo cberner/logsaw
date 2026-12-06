@@ -396,8 +396,8 @@ mod tests {
                 "printable ASCII",
             ),
             (
-                "journal.toml",
-                "source_type = \"journalctl\"\n".to_owned(),
+                "pigeon.toml",
+                "source_type = \"carrier_pigeon\"\n".to_owned(),
                 "not a valid source",
             ),
             (
