@@ -124,6 +124,24 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   and creates it with `create_new` instead of writing through a link that Codex left there.
   Resuming one session (`codex exec resume`) was not used: its flags have not been checked
   against the Codex source, and new sessions do not run out of context.
+* `codex_instructions.md` follows the bar for alerts in `docs/codex_helper.md`, which the human
+  set in December 2026 after a run on a desktop host: Codex had alerted on everything that it
+  could not explain, and the three findings that mattered (two leaked credentials and a new
+  listening service) were buried in a 1200 line report. The report now holds only findings and
+  what was not reviewed, and noise is filtered or left without being reported. Not in the doc,
+  and chosen to serve that goal:
+  * Codex goes through the security relevant events before it deals with noise by frequency,
+    since the events that matter are rare.
+  * The report is revised in place, and bookkeeping (filters, counts, one-offs) goes to the notes
+    or the final summary. Appending had produced one "final verification" section per round.
+  * Credentials are never copied into the report or the notes.
+  * `reports/ai_notes/` and earlier reports are a deliberate channel between sessions, unlike an
+    `AGENTS.md`. The instructions tell Codex to treat them as untrusted information, since they
+    were written from log content. Codex creates the directory itself.
+  * Ideas that were discussed but are not implemented: grouping the unexpected events in the
+    output, optional matchers for fields that are only sometimes present (such as journald's
+    `_SELINUX_CONTEXT`, which made Codex duplicate 48 filters), a human-owned file of decisions,
+    and a separate final Codex pass that writes the report.
 * `init` does not create a state directory, because the design does not define the state layout
   yet.
 * Codex runs `logsaw run` itself, inside the sandbox, and iterates on the filters. That is why the
