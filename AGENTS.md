@@ -6,8 +6,9 @@
 
 ## Git commits
 
-Make one commit per feature / bug fix when opening a PR. Multiple commits or "fixup" commits
-should not be used.
+Make one commit per feature / bug fix when opening a PR.
+Multiple commits or "fixup" commits should not be merged to master.
+Merge commits are not allowed. Always rebase.
 
 ## Design / architecture
 
