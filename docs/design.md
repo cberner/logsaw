@@ -17,7 +17,7 @@ After initial setup, the workflow of logsaw is roughly:
 1) run logsaw. It resumes from the last position in each log and applies the configured
    filters. Any lines that do *not* match an "expected" filter are written to the output file.
 2) The user (AI security agent) reviews the output lines and triages them between
-   1) "expected by rule" in which case the agent should update the filters and then run logsaw again
+   1) "expected by rule" in which case the agent should update the filters and then run logsaw again. These rules should include general log noise on the host, such as benign application errors.
    2) "expected one-off" if the log line appears to be a one-off, investigate manually until satisfied, and then ignore it
    3) "alert" alert the human by writing a report (e.g. `reports/alert-{date}.md`)
 3) Once all lines have been adequately triaged use `logsaw mark` to mark each source as reviewed
