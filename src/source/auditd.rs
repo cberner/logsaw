@@ -4,7 +4,7 @@ use std::collections::{HashSet, VecDeque};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 
-use super::logfile::{Line, LogFiles};
+use super::logfile::{self, Line, Lines, LogFiles};
 use super::time::format_time;
 use super::{Event, Events, Source};
 
@@ -87,11 +87,15 @@ impl Auditd {
 }
 
 impl Source for Auditd {
-    fn events(&self) -> Result<Events<'_>> {
+    fn events(&self, start: Option<&str>) -> Result<Box<dyn Events + '_>> {
         Ok(Box::new(AuditEvents::new(
-            self.files.lines()?,
+            self.files.lines(start)?,
             &self.metadata_fields,
         )))
+    }
+
+    fn check_position(&self, position: &str) -> Result<()> {
+        logfile::check_position(position)
     }
 }
 
@@ -414,6 +418,14 @@ impl<I: Iterator<Item = Result<Line>>> Iterator for AuditEvents<'_, I> {
                 None => self.finished = true,
             }
         }
+    }
+}
+
+/// The position is that of the log files. Every record that was read has been returned by then,
+/// so an event whose records were still being written is split between this run and the next.
+impl Events for AuditEvents<'_, Lines> {
+    fn reached(&self) -> Option<String> {
+        self.lines.reached()
     }
 }
 
@@ -744,6 +756,36 @@ mod tests {
         let mut events = AuditEvents::new(lines.into_iter(), &metadata_fields);
 
         assert!(events.next().unwrap().is_err());
+        assert!(events.next().is_none());
+    }
+
+    #[test]
+    fn continues_after_position() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("audit.log");
+        let config = Config {
+            file_pattern: path.to_str().unwrap().to_owned(),
+            metadata_fields: Vec::new(),
+        };
+        let source = Auditd::new(config).unwrap();
+        let first = "type=USER_AUTH msg=audit(1796519821.000:1): pid=7 uid=0 msg='op=PAM:authentication acct=\"root\"'\n";
+        let second = "type=USER_END msg=audit(1796519822.000:2): pid=8 uid=0 msg='op=PAM:session_close acct=\"root\"'\n";
+
+        std::fs::write(&path, first).unwrap();
+        let mut events = source.events(None).unwrap();
+        assert_eq!(events.by_ref().count(), 1);
+        let position = events.reached().unwrap();
+        assert!(source.check_position(&position).is_ok());
+
+        std::fs::write(&path, format!("{first}{second}")).unwrap();
+        let mut events = source.events(Some(&position)).unwrap();
+        let event = events.next().unwrap().unwrap();
+        assert!(
+            event
+                .metadata
+                .contains(&(Cow::Borrowed("serial"), "2".to_owned())),
+            "{event:?}"
+        );
         assert!(events.next().is_none());
     }
 }

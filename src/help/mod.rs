@@ -7,7 +7,7 @@ use clap::ValueEnum;
 pub enum Topic {
     /// The format of expected filters, and how they match events
     Filters,
-    /// The format of output/output.txt
+    /// The format of output/output.txt, and marking events as reviewed
     Output,
     /// The source types, and the fields and metadata of their events
     Sources,
@@ -81,7 +81,7 @@ mod tests {
             topics(),
             "Topics, shown with `logsaw help <topic>`:\n\
              \x20 filters   The format of expected filters, and how they match events\n\
-             \x20 output    The format of output/output.txt\n\
+             \x20 output    The format of output/output.txt, and marking events as reviewed\n\
              \x20 sources   The source types, and the fields and metadata of their events\n"
         );
         for topic in Topic::value_variants() {

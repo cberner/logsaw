@@ -68,6 +68,59 @@ fn run_uses_configuration_in_current_directory() {
 }
 
 #[test]
+fn mark_makes_later_runs_start_after_reviewed_events() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/app.toml",
+        "source_type = \"logfile\"\n\n[config]\nfile_pattern = \"logs/app.log\"\n",
+    );
+    write(&dir, "logs/app.log", "one\ntwo\n");
+
+    // There is nothing to mark before a run
+    let output = logsaw(&dir, &["mark"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("nothing to mark"), "{stderr}");
+
+    let output = logsaw(&dir, &["run"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("Unexpected events: 2 of 2\n"),
+        "{stdout}"
+    );
+    let output = logsaw(&dir, &["mark"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Marked as reviewed: app\n"
+    );
+    assert!(dir.path().join("state/app.toml").is_file());
+
+    write(&dir, "logs/app.log", "one\ntwo\nthree\n");
+    let output = logsaw(&dir, &["run"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("Unexpected events: 1 of 1\n"),
+        "{stdout}"
+    );
+    let events = fs::read_to_string(dir.path().join("output/output.txt")).unwrap();
+    assert!(events.contains("  line: three\n"), "{events}");
+    assert!(!events.contains("  line: two\n"), "{events}");
+
+    // An explicit position, here the one of an empty log, makes the run start there
+    let position = "0:cbf29ce484222325";
+    let output = logsaw(&dir, &["mark", "app", "--position", position]);
+    assert!(output.status.success(), "{output:?}");
+    let output = logsaw(&dir, &["run"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("Unexpected events: 3 of 3\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn run_fails_on_invalid_configuration() {
     let dir = TempDir::new().unwrap();
     write(
@@ -221,6 +274,53 @@ fn run_reads_journal() {
          journal: 2 events, 1 unexpected\n\
          \x20 sshd-publickey: 1 event\n\
          \x20   user: alice (1)\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn run_continues_after_marked_journal_cursor() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/journal.toml",
+        "source_type = \"journalctl\"\n",
+    );
+    let script = "[ \"$*\" = '--output=json --all --no-pager --' ] || exit 3\n\
+                  printf '%s\\n' '{\"__CURSOR\":\"s=a1;i=1\",\"MESSAGE\":\"first\"}' \
+                  '{\"__CURSOR\":\"s=a1;i=2\",\"MESSAGE\":\"second\"}'\n";
+
+    let output = logsaw_with_journalctl(&dir, script);
+    assert!(output.status.success(), "{output:?}");
+    let output = logsaw(&dir, &["mark"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("state/journal.toml")).unwrap(),
+        "position = \"s=a1;i=2\"\n"
+    );
+
+    // journalctl is asked for the entries after the cursor of the last entry that was read
+    let script = "[ \"$*\" = '--output=json --all --no-pager --after-cursor=s=a1;i=2 --' ] \
+                  || exit 3\n\
+                  printf '%s\\n' '{\"__CURSOR\":\"s=a1;i=3\",\"MESSAGE\":\"third\"}'\n";
+    let output = logsaw_with_journalctl(&dir, script);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().lines().next(),
+        Some("Unexpected events: 1 of 1")
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("output/journal.state.toml")).unwrap(),
+        "position = \"s=a1;i=3\"\n"
+    );
+
+    // Without new entries, the position stays where it is
+    let script = "exit 0\n";
+    let output = logsaw_with_journalctl(&dir, script);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("output/journal.state.toml")).unwrap(),
+        "position = \"s=a1;i=2\"\n"
     );
 }
 

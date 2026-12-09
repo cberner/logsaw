@@ -6,15 +6,18 @@ Log analysis tool designed to be used by an AI security agent. The design is des
 ## Usage
 
 `logsaw init` turns the current directory, which must be empty apart from hidden files, into a
-logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/` and `output/`, along
-with the helpers that run the Codex CLI as the AI security analyst:
+logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/`, `output/` and
+`state/`, along with the helpers that run the Codex CLI as the AI security analyst:
 
 * `justfile`: `just run_with_codex` checks that the sandbox of Codex works
   (`codex sandbox -- true`), and then has Codex run `logsaw run`, triage the output, and refine
   the filters in `expected/`, running logsaw again until it has reviewed the remaining events.
-  Since Codex tends to stop early on a large output, it is started again for more rounds, until a
-  round no longer reduces the number of unexpected events, 50 filters have been added, or 10
-  rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20 filters.
+  Once it has read every event of the output, it marks them as reviewed with `logsaw mark`.
+  Since Codex tends to stop early on a large output, it is started again for more rounds, until
+  no unexpected events are left, a round no longer reduces their number, 50 filters have been
+  added, or 10 rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20
+  filters. `just mark` runs `logsaw mark` by hand, for example to accept a backlog that is too
+  large for Codex to read.
 * `codex_instructions.md`: the instructions that Codex is given. They are short on purpose: they
   give Codex the goal and leave the method to it. The filters are meant to expect the vast
   majority of events, so that Codex can read every remaining event itself: at most about a
@@ -41,8 +44,9 @@ an existing logsaw directory: it overwrites `justfile` and `codex_instructions.m
 directory that is missing, and keeps every other file.
 
 Codex runs in its own sandbox, configured by the flags in the `justfile`: the commands that it
-runs, `logsaw run` included, have no network access, and can only write to `expected/`,
-`reports/` and `output/`. They can still read every file that your user can read. Web search and
+runs, `logsaw run` and `logsaw mark` included, have no network access, and can only write to
+`expected/`, `reports/`, `output/` and `state/`. They can still read every file that your user
+can read. Web search and
 ChatGPT apps are turned off, and your own Codex configuration is ignored, apart from your login.
 Codex runs with high reasoning effort. To choose a model, add `--model` to the `justfile`, and to
 choose another reasoning effort, change `model_reasoning_effort` there. `logsaw` has to be on the
@@ -56,6 +60,11 @@ too broad hides future events.
 expected filter matches, followed by a summary, to `output/output.txt`. Log content is untrusted,
 so none of it is printed to the console, which only shows the number of unexpected events and the
 path of the output file.
+
+`logsaw mark` marks the events that the last run read as reviewed, and later runs start after
+them. The position that each source has been reviewed up to is stored in `state/`, which belongs
+in the repository along with the configuration. Until something is marked, every run reads the
+logs from their beginning. To do that again for a source, delete its file in `state/`.
 
 ## Configuration
 
@@ -89,7 +98,7 @@ The formats are described by logsaw itself, for the version that is installed:
 
 * `logsaw help filters`: the format of expected filters, and how they match events.
 * `logsaw help output`: the format of `output/output.txt`, including the near misses of the
-  summary, which show why a filter does not match.
+  summary, which show why a filter does not match, and how events are marked as reviewed.
 * `logsaw help sources`: the source types, their settings, and the fields and metadata of their
   events, including which fields a program can forge.
 

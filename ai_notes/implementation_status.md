@@ -4,8 +4,29 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 
 ## Implemented
 
-* `logsaw run`, without state: every run reads each source from the beginning. Output goes to
-  `output/output.txt`; the console only gets `run::Status`, which must never carry log content.
+* `logsaw run`: reads each source from its marked position, or from the beginning. Output goes
+  to `output/output.txt`; the console only gets `run::Status`, which must never carry log
+  content.
+* `logsaw mark` and the state (`src/state.rs`), added in December 2026 so that Codex only has to
+  read each event once. See "Decisions the design doc does not cover" for the layout.
+  * `Source::events` takes a start position and its `Events` report the position reached. A
+    position is a string, and is untrusted, since Codex can write the state: it may only make a
+    source skip events, and error messages must not repeat it.
+  * `journalctl`: the position is the `__CURSOR` of the last entry, passed as `--after-cursor`.
+    Checked against a real journald in the cloud container: after the entry of the cursor was
+    rotated out and vacuumed, the run continued with all the entries that were left.
+  * `logfile` and `auditd`: the position lists `<bytes>:<checksum>` (64 bit FNV-1a) for what was
+    read of each file. Files are recognized by content, not by name, inode or mtime: a file
+    continues after the longest known prefix that it starts with, else it is read from its
+    beginning. So a wrong match repeats events and cannot skip unread ones, and a file that a
+    run missed because of a rotation in mid-run is read by the next run. Checked with the real
+    `logrotate` (rename, `delaycompress`, `compress`, `copytruncate`, several rotations between
+    runs): every line came out exactly once. Every run reads and checksums the files up to the
+    known prefixes, about 1 s for 700 MB. A check of size and mtime could skip that, but it
+    would trust the file system instead of the content.
+  * Known limits: a line or an audit event that is being written when a run reaches the end of
+    the log is split between that run and the next. The halves of an audit event lack fields
+    that its filter matches, so they show up as unexpected.
 * `logsaw init`: creates the directory layout and the Codex helpers, which are the templates in
   `src/init/templates/`. If the directory has a `.git` entry, it adds `/output/` to
   `.gitignore`. A directory further down in a repository is not detected. `--force` skips the
@@ -75,8 +96,8 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 
 ## Not implemented yet
 
-* State files, positions and `logsaw mark`. `Source::events` will need to accept a start/end
-  position and report the position that it reached.
+* Start and end positions for `logsaw run`, which the design doc lists as optional. A source can
+  only be read from its marked position, or from its beginning after deleting its state file.
 * `[thresholds]` on filters. They are parsed, but loading a filter that sets a limit fails, so
   that limits are never silently ignored. They need a timestamp on `Event`, which no source
   provides yet. It would most likely be typed metadata.
@@ -87,7 +108,8 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * `src/source/`: the `Source` trait and `Event`. Each source type is a module, plus a variant of
   `SourceConfig` (which maps `source_type` and `[config]` onto the module's config struct).
 * `src/filter.rs`: one expected filter. `src/config.rs`: loads and cross-checks a config directory.
-* `src/run.rs`: the `run` command and its report.
+* `src/run.rs`: the `run` command and its report. `src/state.rs`: the `mark` command and the
+  state files.
 * `src/init/`: the `init` command and its templates.
 * `src/help/`: the `help` command and its topics, one markdown file each.
 
@@ -122,12 +144,13 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   environment variables that its commands inherit.
 * Verification so far: the justfile was run with `just`, the real `logsaw` and a stub `codex`,
   which checks the arguments, working directory and stdin that Codex gets. The Codex source was
-  re-read at commit `4a7cc49` (December 2026) for the `output/` change. Nothing has been run
-  with the real Codex CLI, so treat its flags as unverified until someone does.
+  re-read at commit `4a7cc49` (December 2026) for the `output/` change. The human has since run
+  it with the real Codex CLI on a real host, before `state/` was added with a third `--add-dir`.
 * `run_with_codex` runs Codex in rounds, each a new `codex exec` session with the same flags,
-  because a single session stopped long before a large output was triaged. It stops when a
-  round does not reduce the number of unexpected events, when `max_new_filters` (default 50)
-  filters have been added to `expected/` since the start, or after `max_rounds` (default 10).
+  because a single session stopped long before a large output was triaged. It stops when no
+  unexpected events are left, when a round does not reduce their number, when
+  `max_new_filters` (default 50) filters have been added to `expected/` since the start, or
+  after `max_rounds` (default 10).
   The human asked for these stopping conditions (December 2026). Between rounds the justfile
   runs `logsaw run` outside the sandbox and parses the first line of `run::Status`; a failing
   run (such as a filter that does not parse) is treated as an unknown count, so that the next
@@ -172,13 +195,18 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     `AGENTS.md`. The instructions tell Codex to treat them as untrusted data, and that the
     instructions win where they disagree, since notes written under older instructions had told
     later sessions to keep noise visible. Codex creates the directory itself.
-  * Without `logsaw mark`, every run reads the whole history again, so one-offs and the events
-    of findings stay in the output for good. Codex kept track of how far it had read in its
-    notes without being told to.
+  * Before `logsaw mark` existed, every run read the whole history again, so one-offs and the
+    events of findings stayed in the output for good, and Codex kept track of how far it had
+    read in its notes. With the fourth version Codex read all 3,184 unexpected events of the
+    day, but the 780,000 older ones stayed unread. The instructions now tell Codex to run
+    `logsaw mark` once it has read every event in the output. The human accepts a backlog that
+    is too large to read with `just mark`. How Codex uses it has not been seen on a real host.
   * Ideas that were discussed but are not implemented: grouping the unexpected events in the
     output, and a separate final Codex pass that writes the report.
-* `init` does not create a state directory, because the design does not define the state layout
-  yet.
+* Codex runs `logsaw mark` itself, so `state/` is writable in its sandbox. Marking outside the
+  sandbox, after a round, was rejected: it would also mark what Codex did not get to read.
+  This gives Codex no new power, since it can already hide events with a broad filter.
+  `run_with_codex` also stops once no unexpected events are left, which is the normal end now.
 * Codex runs `logsaw run` itself, inside the sandbox, and iterates on the filters. That is why the
   output lives in its own `output/` directory, which the justfile adds with `--add-dir`.
   Alternatives that were rejected:
@@ -208,5 +236,14 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   `LogFiles` in `logfile.rs` does the reading, for reuse by other file based sources.
 * The design doc does not name the output file. The code writes `output/output.txt` in the
   configuration directory and overwrites it on every run.
+* The design doc does not say where the state lives. The marked position of a source is
+  `state/<source>.toml`, with one `position` string. The "temporary copies" that a run writes
+  are `output/<source>.state.toml`: they belong to the output of that run, `output/` is already
+  ignored by git and writable in the sandbox, and a flat file avoids a directory that Codex
+  could replace with a link. A run removes them first and writes them last, so a failed run
+  leaves nothing to mark. `logsaw mark` validates and copies them, then removes them.
+* `logsaw mark <source> --position <position>` is the design's "explicit position string". It
+  leaves the temporary copy in place. For file sources a position is not something to write by
+  hand; for the journal it is the `__CURSOR` that the output shows.
 * Control characters in log content are escaped in the output file, since the content is
   untrusted and the file may be viewed in a terminal.
