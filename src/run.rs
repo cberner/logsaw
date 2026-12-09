@@ -262,8 +262,9 @@ fn count_events(count: u64) -> String {
 }
 
 /// Escapes control characters. Log content is untrusted, and must not be able to change how the
-/// output file is rendered when it is viewed in a terminal.
-fn sanitize(text: &str) -> String {
+/// output file is rendered when it is viewed in a terminal. The same holds for the files that
+/// Codex writes, which error messages quote.
+pub fn sanitize(text: &str) -> String {
     let mut sanitized = String::with_capacity(text.len());
     for c in text.chars() {
         if c.is_control() && c != '\t' {
