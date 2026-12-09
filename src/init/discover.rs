@@ -331,6 +331,19 @@ mod tests {
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// Writes a stand-in for Codex, and returns a guard to hold while it runs. A process that
+    /// another test starts in the meantime would inherit the script while it is open for
+    /// writing, and Linux refuses to run such a file.
+    #[cfg(unix)]
+    fn write_stub(path: &Path, contents: &str) -> std::sync::MutexGuard<'static, ()> {
+        static RUNS_STUB: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let guard = RUNS_STUB
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        write_executable(path, contents);
+        guard
+    }
+
     fn review_with(proposals: &Path, config_dir: &Path, answers: &str) -> (usize, String) {
         let mut output = Vec::new();
         let added = review(
@@ -490,7 +503,7 @@ printf 'source_type = "logfile"\n[config]\nfile_pattern = "/var/log/syslog*"\n' 
     fn runs_codex_in_temporary_directory() {
         let bin = TempDir::new().unwrap();
         let codex = bin.path().join("codex");
-        write_executable(&codex, STUB_CODEX);
+        let _guard = write_stub(&codex, STUB_CODEX);
         let config = TempDir::new().unwrap();
         fs::create_dir(config.path().join(SOURCES_DIR)).unwrap();
 
@@ -516,7 +529,7 @@ printf 'source_type = "logfile"\n[config]\nfile_pattern = "/var/log/syslog*"\n' 
     fn keeps_log_when_codex_fails() {
         let bin = TempDir::new().unwrap();
         let codex = bin.path().join("codex");
-        write_executable(
+        let _guard = write_stub(
             &codex,
             "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\necho 'not logged in' >&2\nexit 1\n",
         );
@@ -536,7 +549,7 @@ printf 'source_type = "logfile"\n[config]\nfile_pattern = "/var/log/syslog*"\n' 
         let bin = TempDir::new().unwrap();
         let codex = bin.path().join("codex");
         // Exits successfully for every other command
-        write_executable(&codex, "#!/bin/sh\n[ \"$1\" != sandbox ]\n");
+        let _guard = write_stub(&codex, "#!/bin/sh\n[ \"$1\" != sandbox ]\n");
         let config = TempDir::new().unwrap();
 
         let err = run_codex(&codex, config.path()).unwrap_err().to_string();
