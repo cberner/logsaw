@@ -15,12 +15,13 @@ with the helpers that run the Codex CLI as the AI security analyst:
   Since Codex tends to stop early on a large output, it is started again for more rounds, until a
   round no longer reduces the number of unexpected events, 50 filters have been added, or 10
   rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20 filters.
-* `codex_instructions.md`: the instructions that Codex is given. They tell it to write a report
-  to `reports/alert-YYYY-MM-DD.md` that only holds the important security findings, such as
-  leaked credentials or an unexplained new listening service, and what it did not review. Noise,
-  such as benign application errors, is filtered or left without being reported. Codex keeps its
-  own notes in `reports/ai_notes/`. Describe what is normal for a host in `hosts/`, so that Codex
-  does not flag it.
+* `codex_instructions.md`: the instructions that Codex is given. They are short on purpose: they
+  give Codex the goal and leave the method to it. Codex writes a report to
+  `reports/alert-YYYY-MM-DD.md` that only holds the important security findings, such as leaked
+  credentials or a new listening service, and what it did not review. Noise, such as benign
+  application errors, is filtered or left without being reported. Codex keeps its own notes in
+  `reports/ai_notes/`, and decides on its own what is normal for a host. Notes in `hosts/` are
+  optional context for it.
 
 If the directory is a git repository, `init` also adds `output/` to its `.gitignore`.
 
