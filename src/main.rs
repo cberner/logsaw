@@ -55,7 +55,10 @@ fn main() -> ExitCode {
     match execute(cli.command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("Error: {err:#}");
+            // An error can quote a file that Codex wrote, such as a filter that does not parse
+            let message = format!("{err:#}");
+            let lines: Vec<_> = message.lines().map(run::sanitize).collect();
+            eprintln!("Error: {}", lines.join("\n"));
             ExitCode::FAILURE
         }
     }

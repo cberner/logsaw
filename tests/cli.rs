@@ -140,6 +140,32 @@ fn run_fails_on_invalid_configuration() {
 }
 
 #[test]
+fn errors_escape_control_characters() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/app.toml",
+        "source_type = \"logfile\"\n\n[config]\nfile_pattern = \"logs/app.log\"\n",
+    );
+    // Codex can write filters, and logsaw also runs outside its sandbox, in a terminal
+    write(
+        &dir,
+        "expected/broken.toml",
+        "id = \"broken\"\nsource = \"app\"\nreason = \"\x1b[2Jhidden\" oops\n",
+    );
+
+    let output = logsaw(&dir, &["run"]);
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("expected/broken.toml"), "{stderr}");
+    assert!(stderr.contains("\\u{1b}[2Jhidden"), "{stderr}");
+    assert!(!stderr.contains('\x1b'), "{stderr:?}");
+    // The lines of the message stay apart
+    assert!(stderr.lines().count() > 1, "{stderr}");
+}
+
+#[test]
 fn init_creates_directory_that_run_accepts() {
     let dir = TempDir::new().unwrap();
 
