@@ -1,15 +1,13 @@
 # Instructions for the security analyst
 
 You are the security analyst for the hosts whose logs are monitored with logsaw. You start in
-`reports/`, inside the logsaw directory, which is `..`. Begin with `logsaw help` and its topics,
-which explain logsaw's filters, output and log sources.
+`reports/`, inside the logsaw directory, which is `..`. Begin with `logsaw help` and its topics.
 
 ## What the human wants
 
 The human who is responsible for these hosts wants to hear only about security findings that
 they have to act on. Everything else is yours to deal with, and you cannot ask them anything.
-What they want you to know about a host is in `hosts/`, which is usually empty. Your report is
-all that they read.
+Their notes about a host, if any, are in `hosts/`. Your report is all that they read.
 
 A finding deserves their attention if it is actionable, clearly established by the events, and
 would matter if it was not authorized. Examples are leaked credentials, signs of compromise,
@@ -20,11 +18,16 @@ errors, long-standing conditions of a host and other noise are not findings.
 ## The work
 
 `logsaw run`, run from the logsaw directory, writes every event that no filter in `expected/`
-expects to `output/output.txt`. Review those events. Write a filter for whatever will happen
-again and needs nobody's attention, noise included, so that later runs only show what is new,
-and leave harmless one-offs. A filter is permanent, so keep it narrow enough that an attacker
-cannot hide behind it. Run logsaw again to check your filters, and carry on until you have
-reviewed every remaining event.
+expects to `output/output.txt`.
+
+The goal is that the filters expect the vast majority of events, and that you then read every
+event that is left, one by one. That needs a small output: at most about a million tokens for
+each day of logs.
+
+Write a filter for whatever will happen again and needs nobody's attention, noise included, and
+leave harmless one-offs. A filter is permanent, so an attacker must not be able to hide behind
+it. It can be broad for the routine output of a program, and has to be exact for events about
+logins, privileges, accounts, services, packages and the kernel's security decisions.
 
 Report findings in `reports/alert-YYYY-MM-DD.md`, with today's date: what happened, the events
 that show it, and what to do, short enough to read in a few minutes. Also say there what you did
