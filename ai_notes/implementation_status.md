@@ -33,9 +33,16 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   metadata is `METADATA_FIELDS` in `journalctl.rs`: the human chose the wider list (bookkeeping,
   plus pids, invocation ids, `CODE_*`, `SYSLOG_PID`, `SYSLOG_TIMESTAMP` and `TID`), plus a
   per-source `metadata_fields` list, which lives in `sources/` so that Codex cannot loosen it.
-  `_AUDIT_SESSION`, `_SYSTEMD_CGROUP` and `_CAP_EFFECTIVE` were left as fields. Client-chosen
-  metadata (`CODE_*`, `TID`, `SYSLOG_*`, `INVOCATION_ID`) can carry attacker data even in an
-  expected event; the human accepted that for metadata.
+  Client-chosen metadata (`CODE_*`, `TID`, `SYSLOG_*`, `INVOCATION_ID`) can carry attacker data
+  even in an expected event; the human accepted that for metadata.
+* In December 2026 the human agreed to also make the incidental process fields metadata:
+  `_CMDLINE`, `_SYSTEMD_CGROUP`, `_SELINUX_CONTEXT`, `_AUDIT_SESSION`, `_SYSTEMD_SESSION`,
+  `JOB_ID`, `USER_INVOCATION_ID` and `_LINE_BREAK`. On a real desktop, 100 of the 247 journal
+  filters that Codex wrote repeated another filter's message for a variant of the same process
+  (82 only because `_SELINUX_CONTEXT` was present or not). `_CAP_EFFECTIVE`, `_AUDIT_LOGINUID`,
+  `_COMM`, `_GID` and the unit and slice fields are still fields: they did not cause variants,
+  and with `_UID` and `_EXE` they identify the process. Extend the list only with evidence like
+  that.
 * Tested by hand against a real journal by running `/lib/systemd/systemd-journald` in the cloud
   container and logging with `systemd-cat` and the native socket protocol (repeated and binary
   fields). The CLI tests use a stub `journalctl` script.
@@ -46,6 +53,10 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   The human chose these rules (December 2026), to fail closed: every field needs a matcher,
   metadata matchers are optional, regexes match the whole value, every value of a repeated name
   must match, and a matcher for a missing name never matches.
+  A `[field]` matcher also applies to metadata of its name, and a `[metadata]` matcher never
+  applies to a field. That was added when journal fields became metadata: without it every
+  existing filter that matches `_CMDLINE` would have silently stopped matching. The same holds
+  for a name that a user adds to `metadata_fields`.
 * What counts as metadata is decided per source type. It is meant for values that the logging
   system sets and that vary between otherwise identical entries (paths, timestamps, pids). The
   human decided that values a process chooses may still be metadata where matching them is

@@ -11,8 +11,12 @@ use serde_json::{Map, Value};
 use super::{Event, Events, Source};
 
 /// Journal fields that are metadata. These are journald's bookkeeping, which differs between
-/// otherwise identical entries, and routine values such as process ids and source locations,
-/// which a filter rarely needs to match. Every other field has to be matched.
+/// otherwise identical entries, and routine values such as ids and source locations, which a
+/// filter rarely needs to match. Every other field has to be matched.
+///
+/// The last group describes the logging process. journald does not always record these, and
+/// their values vary between runs of one program, so as fields they would need one filter per
+/// variant of a message. `_UID`, `_EXE`, `_COMM` and the unit names still identify the process.
 const METADATA_FIELDS: &[&str] = &[
     "__CURSOR",
     "__REALTIME_TIMESTAMP",
@@ -25,16 +29,24 @@ const METADATA_FIELDS: &[&str] = &[
     "_SOURCE_REALTIME_TIMESTAMP",
     "_SOURCE_MONOTONIC_TIMESTAMP",
     "_SOURCE_BOOTTIME_TIMESTAMP",
-    "_PID",
     "_STREAM_ID",
+    "_LINE_BREAK",
+    "_PID",
+    "_AUDIT_SESSION",
+    "_SYSTEMD_SESSION",
     "_SYSTEMD_INVOCATION_ID",
     "INVOCATION_ID",
+    "USER_INVOCATION_ID",
+    "JOB_ID",
     "CODE_FILE",
     "CODE_LINE",
     "CODE_FUNC",
     "SYSLOG_PID",
     "SYSLOG_TIMESTAMP",
     "TID",
+    "_CMDLINE",
+    "_SYSTEMD_CGROUP",
+    "_SELINUX_CONTEXT",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -265,6 +277,8 @@ mod tests {
             "_BOOT_ID": "b",
             "_PID": "4250",
             "CODE_LINE": "12",
+            "_CMDLINE": "sshd: [accepted]",
+            "_SELINUX_CONTEXT": "unconfined\n",
             "_SYSTEMD_UNIT": "ssh.service",
             "_UID": "0",
             "SYSLOG_IDENTIFIER": "sshd",
@@ -287,7 +301,9 @@ mod tests {
             [
                 ("CODE_LINE", "12"),
                 ("_BOOT_ID", "b"),
+                ("_CMDLINE", "sshd: [accepted]"),
                 ("_PID", "4250"),
+                ("_SELINUX_CONTEXT", "unconfined\n"),
                 ("__CURSOR", "s=1;i=2"),
                 ("__REALTIME_TIMESTAMP", "1796519821123456"),
             ]
@@ -296,12 +312,12 @@ mod tests {
 
     #[test]
     fn config_adds_metadata_fields() {
-        let entry = json!({"MESSAGE": "hi", "_AUDIT_SESSION": "3"});
+        let entry = json!({"MESSAGE": "hi", "_AUDIT_LOGINUID": "1000"});
 
-        let event = event(entry, &["_AUDIT_SESSION"]);
+        let event = event(entry, &["_AUDIT_LOGINUID"]);
 
         assert_eq!(values(&event.fields), [("MESSAGE", "hi")]);
-        assert_eq!(values(&event.metadata), [("_AUDIT_SESSION", "3")]);
+        assert_eq!(values(&event.metadata), [("_AUDIT_LOGINUID", "1000")]);
     }
 
     #[test]
