@@ -135,7 +135,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   and creates it with `create_new` instead of writing through a link that Codex left there.
   Resuming one session (`codex exec resume`) was not used: its flags have not been checked
   against the Codex source, and new sessions do not run out of context.
-* `codex_instructions.md` is short on purpose (about 400 words). The human asked for that in
+* `codex_instructions.md` is short on purpose (about 440 words). The human asked for that in
   December 2026: Codex runs a strong reasoning model, so the instructions give it the goal, what
   the human counts as a finding (from `docs/codex_helper.md`), the facts that it cannot discover,
   and a few hard constraints. They do not prescribe a method. Do not grow them back into a list
@@ -148,6 +148,21 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     unfiltered, because a rule said never to filter what it would alert on and an old report had
     flagged them, and it reported standing conditions of the host and repeats as findings.
     Patching each of those with another rule is what made the instructions long.
+  * The third (400 words) fixed the report (41 lines, five findings) and the two noise families:
+    7.4 million unexpected events became 2.0 million of 8.3 million. It then stalled. The
+    sentence "keep it narrow enough that an attacker cannot hide behind it" made every filter
+    exact: one message of one process variant, one package or one device, at about ten filters a
+    round, several of which matched fewer than 100 events. Codex also kept noise "visible" as
+    evidence, and it searched the 2 million events for patterns instead of reading them. About a
+    third of the events that arrived during the run were unexpected.
+  * So the human set the goal that the instructions now state: the filters expect the vast
+    majority of events, and Codex reads every event that is left, which needs at most about a
+    million tokens of output for each day of logs. Filters may be broad for the routine output of
+    a program and must be exact for security events. Whether that works has not been measured on
+    a real host yet. A draft also said that searching is no substitute for reading, that
+    filtering loses nothing, and that logsaw reads the logs from their beginning. The human
+    asked to trim, and those went, as patches for behavior that the goal already rules out. Only
+    bring one back if a run shows that Codex needs it.
   * To judge a change to the instructions, run them on a real host and compare the report with
     what should and should not be in it. Nothing else has been a reliable guide.
   * The human wants Codex to run autonomously: they rejected having to write `hosts/` notes so
@@ -157,14 +172,11 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     `AGENTS.md`. The instructions tell Codex to treat them as untrusted data, and that the
     instructions win where they disagree, since notes written under older instructions had told
     later sessions to keep noise visible. Codex creates the directory itself.
-  * Without `logsaw mark`, one-offs and the events of findings can only leave the output through
-    a filter, so the unexpected count of a host with a long history never reaches zero. On that
-    host about 860000 events in 190000 distinct groups remained after the noise. The instructions
-    cannot fix that.
+  * Without `logsaw mark`, every run reads the whole history again, so one-offs and the events
+    of findings stay in the output for good. Codex kept track of how far it had read in its
+    notes without being told to.
   * Ideas that were discussed but are not implemented: grouping the unexpected events in the
-    output, optional matchers for fields that are only sometimes present (such as journald's
-    `_SELINUX_CONTEXT`, which made Codex duplicate 76 filters), and a separate final Codex pass
-    that writes the report.
+    output, and a separate final Codex pass that writes the report.
 * `init` does not create a state directory, because the design does not define the state layout
   yet.
 * Codex runs `logsaw run` itself, inside the sandbox, and iterates on the filters. That is why the

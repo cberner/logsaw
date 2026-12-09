@@ -16,12 +16,15 @@ with the helpers that run the Codex CLI as the AI security analyst:
   round no longer reduces the number of unexpected events, 50 filters have been added, or 10
   rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20 filters.
 * `codex_instructions.md`: the instructions that Codex is given. They are short on purpose: they
-  give Codex the goal and leave the method to it. Codex writes a report to
-  `reports/alert-YYYY-MM-DD.md` that only holds the important security findings, such as leaked
-  credentials or a new listening service, and what it did not review. Noise, such as benign
-  application errors, is filtered or left without being reported. Codex keeps its own notes in
-  `reports/ai_notes/`, and decides on its own what is normal for a host. Notes in `hosts/` are
-  optional context for it.
+  give Codex the goal and leave the method to it. The filters are meant to expect the vast
+  majority of events, so that Codex can read every remaining event itself: at most about a
+  million tokens of output for each day of logs. Filters may be broad for the routine output of a
+  program, and have to be exact for events such as logins, privilege changes and package
+  installs. Codex writes a report to `reports/alert-YYYY-MM-DD.md` that only holds the important
+  security findings, such as leaked credentials or a new listening service, and what it did not
+  review. Noise, such as benign application errors, is filtered or left without being reported.
+  Codex keeps its own notes in `reports/ai_notes/`, and decides on its own what is normal for a
+  host. Notes in `hosts/` are optional context for it.
 
 If the directory is a git repository, `init` also adds `output/` to its `.gitignore`.
 
