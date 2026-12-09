@@ -42,9 +42,12 @@ struct Matcher {
 }
 
 /// Marks the events of one source as expected. An event is expected if every value of every
-/// field has a field matcher that matches it, every metadata value that has a metadata matcher
-/// matches it, and every matcher matched at least one value. Anything else is unexpected, so that
-/// a filter never covers more than it spells out.
+/// field has a field matcher that matches it, every metadata value that has a matcher matches
+/// it, and every matcher matched at least one value. Anything else is unexpected, so that a
+/// filter never covers more than it spells out.
+///
+/// A field matcher also applies to metadata of its name. Sources can come to treat a field as
+/// metadata, and the filters that were written before that have to keep matching.
 #[derive(Debug)]
 pub struct Filter {
     id: String,
@@ -89,7 +92,7 @@ impl Filter {
             !fields.is_empty() || !metadata.is_empty(),
             "filter '{id}' has no matchers"
         );
-        // A name is never both a field and metadata, so such a filter could never match
+        // A field matcher also applies to metadata, so the name would have two matchers
         if let Some(matcher) = metadata
             .iter()
             .find(|matcher| find(&fields, &matcher.name).is_some())
@@ -124,19 +127,20 @@ impl Filter {
         let values = (event.fields.iter().map(|value| (value, true)))
             .chain(event.metadata.iter().map(|value| (value, false)));
         for ((name, value), is_field) in values {
-            let (matchers, used) = if is_field {
-                (&self.fields, &mut fields_used)
-            } else {
-                (&self.metadata, &mut metadata_used)
-            };
-            let Some(index) = find(matchers, name) else {
-                if is_field && !unlisted.contains(&name.as_ref()) {
+            let regex = if let Some(index) = find(&self.fields, name) {
+                fields_used[index] = true;
+                &self.fields[index].regex
+            } else if is_field {
+                if !unlisted.contains(&name.as_ref()) {
                     unlisted.push(name.as_ref());
                 }
                 continue;
+            } else if let Some(index) = find(&self.metadata, name) {
+                metadata_used[index] = true;
+                &self.metadata[index].regex
+            } else {
+                continue;
             };
-            used[index] = true;
-            let regex = &matchers[index].regex;
             let Some(captured) = regex.captures(value) else {
                 return Outcome::NotExpected;
             };
@@ -298,9 +302,31 @@ mod tests {
         let line_only = filter("[field]\nline = 'ok'").unwrap();
         assert_eq!(line_only.apply(&other_file), Outcome::Expected(vec![]));
 
-        // A matcher only looks at its own kind of value
-        let path_as_field = filter("[field]\nline = 'ok'\npath = '.*'").unwrap();
-        assert_eq!(path_as_field.apply(&matching), Outcome::NotExpected);
+        // A metadata matcher is no matcher for a field
+        let line_as_metadata = filter("[metadata]\nline = 'ok'").unwrap();
+        assert_eq!(line_as_metadata.apply(&no_path), Outcome::NotExpected);
+    }
+
+    #[test]
+    fn field_matcher_applies_to_metadata_of_its_name() {
+        let filter =
+            filter("[field]\nline = 'ok'\npath = '/var/log/(?P<file>\\w+)\\.log'").unwrap();
+
+        let matching = event(&[("line", "ok")], &[("path", "/var/log/app.log")]);
+        assert_eq!(
+            filter.apply(&matching),
+            Outcome::Expected(vec![("file", "app")])
+        );
+        let other_file = event(&[("line", "ok")], &[("path", "/tmp/app.log")]);
+        assert_eq!(filter.apply(&other_file), Outcome::NotExpected);
+        // It still needs a value
+        let no_path = event(&[("line", "ok")], &[]);
+        assert_eq!(filter.apply(&no_path), Outcome::NotExpected);
+        let path_is_field = event(&[("line", "ok"), ("path", "/var/log/app.log")], &[]);
+        assert_eq!(
+            filter.apply(&path_is_field),
+            Outcome::Expected(vec![("file", "app")])
+        );
     }
 
     #[test]

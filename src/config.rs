@@ -166,7 +166,7 @@ mod tests {
                 "source_type = \"journalctl\"\n\n[config]\n\
                  directory = \"/var/log/journal\"\n\
                  matches = [\"_SYSTEMD_UNIT=ssh.service\"]\n\
-                 metadata_fields = [\"_AUDIT_SESSION\"]\n",
+                 metadata_fields = [\"_AUDIT_LOGINUID\"]\n",
             ),
         ]);
 

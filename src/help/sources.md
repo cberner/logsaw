@@ -34,7 +34,7 @@ directory = "/var/log/journal"
 # Optional: journalctl matches that limit the entries that are read. "+" separates alternatives
 matches = ["_SYSTEMD_UNIT=ssh.service"]
 # Optional: more journal fields to treat as metadata
-metadata_fields = ["_AUDIT_SESSION"]
+metadata_fields = ["_AUDIT_LOGINUID"]
 ```
 
 * Reads the systemd journal with `journalctl`. logsaw needs permission to read the whole journal,
@@ -45,10 +45,19 @@ metadata_fields = ["_AUDIT_SESSION"]
 * These fields are metadata, and every other field is a field:
   * journald's bookkeeping: `__CURSOR`, `__REALTIME_TIMESTAMP`, `__MONOTONIC_TIMESTAMP`,
     `__SEQNUM`, `__SEQNUM_ID`, `_BOOT_ID`, `_MACHINE_ID`, `_HOSTNAME`,
-    `_SOURCE_REALTIME_TIMESTAMP`, `_SOURCE_MONOTONIC_TIMESTAMP` and `_SOURCE_BOOTTIME_TIMESTAMP`.
-  * ids and source locations: `_PID`, `_STREAM_ID`, `_SYSTEMD_INVOCATION_ID`, `INVOCATION_ID`,
-    `CODE_FILE`, `CODE_LINE`, `CODE_FUNC`, `SYSLOG_PID`, `SYSLOG_TIMESTAMP` and `TID`.
+    `_SOURCE_REALTIME_TIMESTAMP`, `_SOURCE_MONOTONIC_TIMESTAMP`, `_SOURCE_BOOTTIME_TIMESTAMP`,
+    `_STREAM_ID` and `_LINE_BREAK`.
+  * ids and source locations: `_PID`, `_AUDIT_SESSION`, `_SYSTEMD_SESSION`,
+    `_SYSTEMD_INVOCATION_ID`, `INVOCATION_ID`, `USER_INVOCATION_ID`, `JOB_ID`, `CODE_FILE`,
+    `CODE_LINE`, `CODE_FUNC`, `SYSLOG_PID`, `SYSLOG_TIMESTAMP` and `TID`.
+  * details of the logging process that journald does not always record, and that vary between
+    runs of one program: `_CMDLINE`, `_SYSTEMD_CGROUP` and `_SELINUX_CONTEXT` (the security
+    label, such as an AppArmor profile).
   * the names in `metadata_fields`.
+* Because those details are metadata, one filter covers a message from a program however it was
+  started. `_UID`, `_EXE`, `_COMM` and the unit fields still identify the program. Match the
+  details where they are what tells programs apart, such as the `_CMDLINE` of a script, whose
+  `_EXE` is its interpreter.
 * Any process can log any field whose name does not start with `_`, such as `MESSAGE` and
   `SYSLOG_IDENTIFIER`. journald sets the fields that start with `_`, such as `_UID`, `_EXE` and
   `_SYSTEMD_UNIT`, itself, so a filter that matches them narrowly cannot be matched by an entry
