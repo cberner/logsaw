@@ -1,10 +1,12 @@
 # The `codex exec` flags below protect this machine from the untrusted log content that Codex
 # reads, so review any change to them with care:
 #
-# * Codex starts in reports/, and --add-dir adds expected/ and output/. With the workspace-write
-#   sandbox, those are the only directories that it can write to. Everything else is read-only.
-# * Codex runs `logsaw run` itself, inside the sandbox. That works because logsaw only reads the
-#   configuration and the logs, and writes its output to output/.
+# * Codex starts in reports/, and --add-dir adds expected/, output/ and state/. With the
+#   workspace-write sandbox, those are the only directories that it can write to. Everything
+#   else is read-only.
+# * Codex runs `logsaw run` and `logsaw mark` itself, inside the sandbox. That works because
+#   logsaw only reads the configuration and the logs, and only writes to output/ and to state/,
+#   which holds the positions that the logs have been reviewed up to.
 # * The sandbox_workspace_write settings deny network access to the commands that Codex runs,
 #   and keep the temporary directories read-only.
 # * Web search and ChatGPT apps are turned off, because they do not run in the sandbox.
@@ -15,10 +17,14 @@
 #   write to, so that one run cannot leave instructions for the next.
 #
 # Codex often stops before it has worked through a large output, so it is started again for
-# another round, until a round no longer reduces the number of unexpected events, max_new_filters
-# filters have been added to expected/, or max_rounds rounds have run. Between rounds logsaw runs
-# outside the sandbox, with the filters that Codex wrote, to count the unexpected events. Each
-# round is a new Codex session. For example: just run_with_codex 5 20
+# another round, until no unexpected events are left, a round no longer reduces their number,
+# max_new_filters filters have been added to expected/, or max_rounds rounds have run. Between
+# rounds logsaw runs outside the sandbox, with the filters that Codex wrote, to count the
+# unexpected events. Each round is a new Codex session. For example: just run_with_codex 5 20
+#
+# Codex runs `logsaw mark` once it has read every event of the output, and later runs start after
+# those events. `just mark` does the same by hand, for example to accept a backlog that is too
+# large for Codex to read. It marks everything that the last `logsaw run` read.
 
 # Have Codex run logsaw in its sandbox, triage the output and refine the expected filters
 run_with_codex max_rounds="10" max_new_filters="50":
@@ -35,7 +41,7 @@ run_with_codex max_rounds="10" max_new_filters="50":
 
     logsaw --version
     codex sandbox -- true
-    mkdir -p reports expected output
+    mkdir -p reports expected output state
 
     filters() { find expected -maxdepth 1 -name '*.toml' | LC_ALL=C sort; }
     # Prints nothing if logsaw fails, for example on a filter that does not parse
@@ -56,6 +62,7 @@ run_with_codex max_rounds="10" max_new_filters="50":
             --sandbox workspace-write \
             --add-dir ../expected \
             --add-dir ../output \
+            --add-dir ../state \
             -c approval_policy=never \
             -c sandbox_workspace_write.network_access=false \
             -c sandbox_workspace_write.exclude_slash_tmp=true \
@@ -73,6 +80,10 @@ run_with_codex max_rounds="10" max_new_filters="50":
             echo "Stopping: added at least $max_new_filters filters"
             break
         fi
+        if [[ $after == 0 ]]; then
+            echo "Stopping: no unexpected events are left"
+            break
+        fi
         if [[ -n $before && -n $after ]] && ((after >= before)); then
             echo "Stopping: the round did not reduce the number of unexpected events"
             break
@@ -83,3 +94,7 @@ run_with_codex max_rounds="10" max_new_filters="50":
         echo "error: logsaw run failed with the final filters" >&2
         exit 1
     fi
+
+# Mark what the last `logsaw run` read as reviewed, so that later runs start after it
+mark:
+    logsaw mark

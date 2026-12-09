@@ -4,6 +4,7 @@ mod help;
 mod init;
 mod run;
 mod source;
+mod state;
 
 use std::env;
 use std::io::{self, IsTerminal, Write};
@@ -31,8 +32,17 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// Write the log events that no expected filter matches, and a summary, to output/output.txt
+    /// Write the log events that no expected filter matches, and a summary, to output/output.txt.
+    /// Each source is read from the position that it was marked up to
     Run,
+    /// Mark the events that the last run read as reviewed, so that later runs start after them
+    Mark {
+        /// Only mark these sources
+        sources: Vec<String>,
+        /// Mark the one named source up to this position, instead of where the last run ended
+        #[arg(long)]
+        position: Option<String>,
+    },
     /// Print this help, or the guide to a topic: the formats of filters, sources and the output
     Help {
         #[arg(value_enum)]
@@ -75,6 +85,10 @@ fn execute(command: Command) -> Result<()> {
             }
         }
         Command::Run => println!("{}", run::run(&config_dir()?)?),
+        Command::Mark { sources, position } => {
+            let marked = state::mark(&config_dir()?, &sources, position.as_deref())?;
+            println!("Marked as reviewed: {}", marked.join(", "));
+        }
         Command::Help { topic } => {
             let text = match topic {
                 Some(topic) => topic.text().to_owned(),

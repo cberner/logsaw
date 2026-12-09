@@ -20,6 +20,11 @@ file_pattern = "/var/log/auth.*"
   modified first, and files ending in `.gz` are decompressed.
 * Each line is one event, with the line as its `line` field and the path of the file as its
   `path` metadata.
+* Its position lists, for each file, the number of bytes that have been read and a checksum of
+  them, as `<bytes>:<checksum>`, separated by commas. A file is recognized by its content, so
+  rotation may rename, copy or compress it. A run continues each file after what has been read
+  of it, and reads a file that it does not recognize, such as a log that was truncated and
+  written again, from its beginning.
 
 ## journalctl
 
@@ -58,6 +63,9 @@ metadata_fields = ["_AUDIT_LOGINUID"]
   started. `_UID`, `_EXE`, `_COMM` and the unit fields still identify the program. Match the
   details where they are what tells programs apart, such as the `_CMDLINE` of a script, whose
   `_EXE` is its interpreter.
+* Its position is the cursor of the last entry that has been read, which is the `__CURSOR` of
+  that entry. If the entry is gone from the journal, a run continues with the entries that
+  followed it.
 * Any process can log any field whose name does not start with `_`, such as `MESSAGE` and
   `SYSLOG_IDENTIFIER`. journald sets the fields that start with `_`, such as `_UID`, `_EXE` and
   `_SYSTEMD_UNIT`, itself, so a filter that matches them narrowly cannot be matched by an entry
@@ -112,3 +120,5 @@ metadata_fields = ["SYSCALL.tty"]
   field and the path of the file as their `path` metadata.
 * An event without an end-of-event record ends once a record of an event two seconds newer
   arrives. Records of it that arrive later become a separate event.
+* Its position is that of a `logfile` source. Records that are written after a run ended belong
+  to the next run, so an event that was being written at that moment is split in two.

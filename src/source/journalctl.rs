@@ -118,12 +118,16 @@ fn is_match(item: &str) -> bool {
 }
 
 impl Source for Journalctl {
-    fn events(&self) -> Result<Events<'_>> {
+    fn events(&self, start: Option<&str>) -> Result<Box<dyn Events + '_>> {
         let mut command = Command::new("journalctl");
         // --all keeps long and unprintable values, which would otherwise be hidden
         command.args(["--output=json", "--all", "--no-pager"]);
         if let Some(directory) = &self.directory {
             command.arg("--directory").arg(directory);
+        }
+        if let Some(cursor) = start {
+            self.check_position(cursor)?;
+            command.arg(format!("--after-cursor={cursor}"));
         }
         command.arg("--").args(&self.matches);
         // stderr is passed through, since it carries notices such as missing permissions
@@ -137,8 +141,22 @@ impl Source for Journalctl {
             child,
             stdout: BufReader::new(stdout),
             metadata_fields: &self.metadata_fields,
+            cursor: start.map(str::to_owned),
             finished: false,
         }))
+    }
+
+    /// The position is the cursor of the last entry that was read. journalctl continues with the
+    /// entries that follow a cursor, also if the entry of the cursor is gone.
+    fn check_position(&self, position: &str) -> Result<()> {
+        // A cursor is a list of hex numbers, such as `s=...;i=...;b=...;m=...;t=...;x=...`. The
+        // message does not repeat the position, which is untrusted
+        let valid = !position.is_empty()
+            && position
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'=' || byte == b';');
+        ensure!(valid, "not a journal cursor");
+        Ok(())
     }
 }
 
@@ -146,6 +164,8 @@ struct JournalEvents<'a> {
     child: Child,
     stdout: BufReader<ChildStdout>,
     metadata_fields: &'a HashSet<String>,
+    /// The cursor of the last entry that was read, or else the start position.
+    cursor: Option<String>,
     finished: bool,
 }
 
@@ -162,6 +182,9 @@ impl JournalEvents<'_> {
         }
         let entry: Map<String, Value> =
             serde_json::from_slice(&line).context("journalctl printed an invalid entry")?;
+        if let Some(Value::String(cursor)) = entry.get("__CURSOR") {
+            self.cursor = Some(cursor.clone());
+        }
         Ok(Some(to_event(entry, self.metadata_fields)))
     }
 }
@@ -178,6 +201,12 @@ impl Iterator for JournalEvents<'_> {
             self.finished = true;
         }
         event.transpose()
+    }
+}
+
+impl Events for JournalEvents<'_> {
+    fn reached(&self) -> Option<String> {
+        self.cursor.clone()
     }
 }
 
@@ -363,6 +392,31 @@ mod tests {
                 metadata_fields: vec![invalid.to_owned()],
             };
             assert!(Journalctl::new(config).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn accepts_only_cursors_as_positions() {
+        let config = Config {
+            directory: None,
+            matches: Vec::new(),
+            metadata_fields: Vec::new(),
+        };
+        let journal = Journalctl::new(config).unwrap();
+
+        let cursor = "s=5e00536b48a4439f9e783cb94ec7e446;i=17d;b=b1229bb56e0d49d3be7ebea0b297ff48;\
+                      m=4d89745e;t=6623b21447155;x=7f7ea6a65481f2d8";
+        assert!(journal.check_position(cursor).is_ok());
+        // A position ends up in an argument of journalctl
+        for position in [
+            "",
+            "s=1 --directory=/",
+            "s=1\n",
+            "s=1;i='2'",
+            "4:0715adb46adb6c5f",
+        ] {
+            assert!(journal.check_position(position).is_err(), "{position}");
+            assert!(journal.events(Some(position)).is_err(), "{position}");
         }
     }
 }

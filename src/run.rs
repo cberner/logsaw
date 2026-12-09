@@ -10,6 +10,7 @@ use anyhow::{Context, Result};
 use crate::config::Config;
 use crate::filter::{Filter, Outcome};
 use crate::source::{Event, Source};
+use crate::state;
 
 /// Directory, in the configuration directory, that holds the output of a run. It is kept apart
 /// from the configuration so that the Codex sandbox can make it writable, which lets Codex run
@@ -42,27 +43,40 @@ impl fmt::Display for Status {
     }
 }
 
-/// Writes the events that no filter expects, followed by a summary of every source, to the
-/// output file. Each run replaces the output of the previous one.
+/// Reads the events of every source that follow its marked position, and writes those that no
+/// filter expects, followed by a summary of every source, to the output file. Each run replaces
+/// the output of the previous one, along with the positions that it reached, so that
+/// `logsaw mark` always marks what the output file covers.
 pub fn run(config_dir: &Path) -> Result<Status> {
     let config = Config::load(config_dir)?;
+    let mut starts = Vec::new();
+    for (name, source) in &config.sources {
+        starts.push(state::marked(config_dir, name, source.as_ref())?);
+    }
 
     let output_dir = config_dir.join(OUTPUT_DIR);
     fs::create_dir_all(&output_dir)
         .with_context(|| format!("failed to create {}", output_dir.display()))?;
+    for name in config.sources.keys() {
+        state::clear_pending(config_dir, name)?;
+    }
     let output_path = output_dir.join(OUTPUT_FILE);
     let file = create_output_file(&output_path)
         .with_context(|| format!("failed to create {}", output_path.display()))?;
     let mut out = BufWriter::new(file);
 
     let mut summaries = Vec::new();
-    for (name, source) in &config.sources {
+    let mut positions = Vec::new();
+    for ((name, source), start) in config.sources.iter().zip(&starts) {
         let filters = config
             .filters
             .iter()
             .filter(|filter| filter.source() == name)
             .collect();
-        summaries.push(process(name, source.as_ref(), filters, &mut out)?);
+        let (summary, position) =
+            process(name, source.as_ref(), start.as_deref(), filters, &mut out)?;
+        summaries.push(summary);
+        positions.push((name, position));
     }
 
     writeln!(out, "=== Summary ===")?;
@@ -70,6 +84,11 @@ pub fn run(config_dir: &Path) -> Result<Status> {
         summary.write(&mut out)?;
     }
     out.flush()?;
+    for (name, position) in positions {
+        if let Some(position) = position {
+            state::write_pending(config_dir, name, &position)?;
+        }
+    }
 
     Ok(Status {
         events: summaries.iter().map(|summary| summary.events).sum(),
@@ -91,13 +110,14 @@ fn create_output_file(path: &Path) -> io::Result<File> {
 }
 
 /// Writes the unexpected events of a source as they are read, rather than collecting them, since
-/// a log can be large.
+/// a log can be large. Also returns the position that the source was read up to.
 fn process<'a>(
     name: &'a str,
     source: &dyn Source,
+    start: Option<&str>,
     filters: Vec<&'a Filter>,
     out: &mut dyn Write,
-) -> Result<SourceSummary<'a>> {
+) -> Result<(SourceSummary<'a>, Option<String>)> {
     let mut summary = SourceSummary {
         name,
         events: 0,
@@ -108,7 +128,8 @@ fn process<'a>(
             .collect(),
     };
     let context = || format!("failed to read source '{name}'");
-    for event in source.events().with_context(context)? {
+    let mut events = source.events(start).with_context(context)?;
+    for event in events.by_ref() {
         let event = event.with_context(context)?;
         summary.events += 1;
         // Every filter is tried, so that each filter's statistics cover all the events it matches
@@ -138,7 +159,7 @@ fn process<'a>(
     if summary.unexpected > 0 {
         writeln!(out)?;
     }
-    Ok(summary)
+    Ok((summary, events.reached()))
 }
 
 /// Writes an event as a line `event`, followed by one indented line per value: the metadata,
@@ -478,12 +499,73 @@ mod tests {
         write(&dir, "sources/app.toml", "source_type = \"telepathy\"\n");
         write(&dir, "output/output.txt", "output of an earlier run\n");
 
+        write(
+            &dir,
+            "output/app.state.toml",
+            "position of an earlier run\n",
+        );
+
         assert!(run(dir.path()).is_err());
 
         assert_eq!(
             fs::read_to_string(dir.path().join("output/output.txt")).unwrap(),
             "output of an earlier run\n"
         );
+        assert!(dir.path().join("output/app.state.toml").exists());
+    }
+
+    #[test]
+    fn starts_after_marked_position() {
+        let dir = TempDir::new().unwrap();
+        logfile_source(&dir, "app", "ok\nsurprise\n");
+        filter(&dir, "ok", "app", "ok");
+        run(dir.path()).unwrap();
+
+        // Nothing is marked yet, so the next run reads the same events
+        let status = run(dir.path()).unwrap();
+        assert!(
+            status
+                .to_string()
+                .starts_with("Unexpected events: 1 of 2\n")
+        );
+        state::mark(dir.path(), &[], None).unwrap();
+        write(&dir, "logs/app.log", "ok\nsurprise\nok\nanother\n");
+
+        assert_eq!(
+            run_to_string(&dir),
+            "=== app: unexpected events ===\n\
+             event\n\
+             \x20 path [metadata]: logs/app.log\n\
+             \x20 line: another\n\
+             \n\
+             === Summary ===\n\
+             app: 2 events, 1 unexpected\n\
+             \x20 ok: 1 event\n"
+        );
+    }
+
+    #[test]
+    fn failed_run_leaves_nothing_to_mark() {
+        let dir = TempDir::new().unwrap();
+        logfile_source(&dir, "app", "ok\n");
+        run(dir.path()).unwrap();
+        assert!(dir.path().join("output/app.state.toml").exists());
+
+        // Not a gzip file, so reading it fails
+        let log_path = dir.path().join("logs/app.log.gz");
+        write(&dir, "logs/app.log.gz", "ok\n");
+        write(
+            &dir,
+            "sources/app.toml",
+            &format!(
+                "source_type = \"logfile\"\n[config]\nfile_pattern = '{}'\n",
+                log_path.display()
+            ),
+        );
+        assert!(run(dir.path()).is_err());
+
+        assert!(!dir.path().join("output/app.state.toml").exists());
+        assert!(state::mark(dir.path(), &[], None).is_err());
     }
 
     #[cfg(unix)]

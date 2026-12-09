@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::config::{FILTERS_DIR, SOURCES_DIR};
 use crate::run::OUTPUT_DIR;
+use crate::state::STATE_DIR;
 
 pub use discover::{find_codex, offer as offer_source_discovery};
 
@@ -33,7 +34,14 @@ pub fn init(dir: &Path, force: bool) -> Result<()> {
     if !force {
         ensure_empty(dir)?;
     }
-    for name in [SOURCES_DIR, FILTERS_DIR, HOSTS_DIR, REPORTS_DIR, OUTPUT_DIR] {
+    for name in [
+        SOURCES_DIR,
+        FILTERS_DIR,
+        HOSTS_DIR,
+        REPORTS_DIR,
+        OUTPUT_DIR,
+        STATE_DIR,
+    ] {
         let path = dir.join(name);
         create_dir(&path, force).with_context(|| format!("failed to create {}", path.display()))?;
     }
@@ -144,13 +152,15 @@ mod tests {
                 "output",
                 "reports",
                 "sources",
+                "state",
             ]
         );
-        for name in ["expected", "hosts", "output", "reports", "sources"] {
+        for name in ["expected", "hosts", "output", "reports", "sources", "state"] {
             assert!(entries(&dir.path().join(name)).is_empty());
         }
         let justfile = fs::read_to_string(dir.path().join("justfile")).unwrap();
         assert!(justfile.contains("\nrun_with_codex "), "{justfile}");
+        assert!(justfile.contains("\nmark:\n"), "{justfile}");
         // Not a git repository
         assert_eq!(gitignore(&dir), "target\n");
     }

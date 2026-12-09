@@ -19,12 +19,24 @@ pub struct Event {
     pub metadata: Vec<(Cow<'static, str>, String)>,
 }
 
-pub type Events<'a> = Box<dyn Iterator<Item = Result<Event>> + 'a>;
+/// The events of a source, in chronological order.
+pub trait Events: Iterator<Item = Result<Event>> {
+    /// The position that the source has been read up to, once the iterator is exhausted, or
+    /// `None` if there is nothing to continue after.
+    fn reached(&self) -> Option<String>;
+}
 
 /// A log that events can be read from.
+///
+/// A position is a string that says how far a source has been read. Positions are stored in
+/// files that the Codex sandbox can write, so they are untrusted: one may make a source skip
+/// events, like a filter can, and must not be able to do anything else.
 pub trait Source {
-    /// Returns the events of this source in chronological order.
-    fn events(&self) -> Result<Events<'_>>;
+    /// Returns the events that follow the position `start`, or every event without one.
+    fn events(&self, start: Option<&str>) -> Result<Box<dyn Events + '_>>;
+
+    /// Fails unless `position` has the form of a position of this source.
+    fn check_position(&self, position: &str) -> Result<()>;
 }
 
 /// Contents of a `sources/*.toml` file. There is one variant per supported `source_type`, with
