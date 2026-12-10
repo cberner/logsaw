@@ -29,7 +29,7 @@
 # everything that the last `logsaw run` read.
 
 # Have Codex run logsaw in its sandbox, triage the output and refine the expected filters
-run_with_codex max_rounds="10" max_new_filters="50":
+run_with_codex max_rounds="10" max_new_filters="200":
     #!/usr/bin/env bash
     set -euo pipefail
     max_rounds={{quote(max_rounds)}}
