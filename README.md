@@ -16,16 +16,21 @@ logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/`, `out
   Since Codex tends to stop early on a large output, it is started again for more rounds, until
   no unexpected events are left, a round no longer reduces their number, 50 filters have been
   added, or 10 rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20
-  filters. `just mark` runs `logsaw mark` by hand, for example to accept a backlog that is too
-  large for Codex to read.
+  filters. A backlog that is too large for Codex to read, such as the history of a new host, is
+  different: Codex only writes the filters from it, and its report says whether they are done.
+  Run `just run_with_codex` until they are, and then accept the backlog with `just mark`, which
+  runs `logsaw mark` by hand.
 * `codex_instructions.md`: the instructions that Codex is given. They are short on purpose: they
   give Codex the goal and leave the method to it. The filters are meant to expect the vast
-  majority of events, so that Codex can read every remaining event itself: at most about a
-  million tokens of output for each day of logs. Filters may be broad for the routine output of a
-  program, and have to be exact for events such as logins, privilege changes and package
-  installs. Codex writes a report to `reports/alert-YYYY-MM-DD.md` that only holds the important
-  security findings, such as leaked credentials or a new listening service, and what it did not
-  review. Noise, such as benign application errors, is filtered or left without being reported.
+  majority of events, so that Codex can read every remaining event itself. They are done when
+  even a busy day of logs leaves at most about a million tokens of output, and Codex judges that
+  it has to read each remaining event to tell whether it is a security issue. Filters may be
+  broad for the routine output of a program. For events such as logins, privilege changes and
+  package installs they have to be exact only in what matters, such as who logged in from where.
+  Codex writes a report to `reports/alert-YYYY-MM-DD.md` that only holds the important
+  security findings, such as leaked credentials or a new listening service, what it did not
+  review, and whether the filters are done. Noise, such as benign application errors, is
+  filtered or left without being reported.
   Codex keeps its own notes in `reports/ai_notes/`, and decides on its own what is normal for a
   host. Notes in `hosts/` are optional context for it.
 

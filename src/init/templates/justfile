@@ -23,8 +23,10 @@
 # unexpected events. Each round is a new Codex session. For example: just run_with_codex 5 20
 #
 # Codex runs `logsaw mark` once it has read every event of the output, and later runs start after
-# those events. `just mark` does the same by hand, for example to accept a backlog that is too
-# large for Codex to read. It marks everything that the last `logsaw run` read.
+# those events. A backlog that is too large for it to read, such as the history of a new host, is
+# different: Codex only writes the filters from it, and its report says whether they are done.
+# Run this target until they are, and then accept the backlog with `just mark`, which marks
+# everything that the last `logsaw run` read.
 
 # Have Codex run logsaw in its sandbox, triage the output and refine the expected filters
 run_with_codex max_rounds="10" max_new_filters="50":

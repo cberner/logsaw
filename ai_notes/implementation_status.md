@@ -158,7 +158,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   and creates it with `create_new` instead of writing through a link that Codex left there.
   Resuming one session (`codex exec resume`) was not used: its flags have not been checked
   against the Codex source, and new sessions do not run out of context.
-* `codex_instructions.md` is short on purpose (about 440 words). The human asked for that in
+* `codex_instructions.md` is short on purpose (about 530 words). The human asked for that in
   December 2026: Codex runs a strong reasoning model, so the instructions give it the goal, what
   the human counts as a finding (from `docs/codex_helper.md`), the facts that it cannot discover,
   and a few hard constraints. They do not prescribe a method. Do not grow them back into a list
@@ -181,11 +181,11 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   * So the human set the goal that the instructions now state: the filters expect the vast
     majority of events, and Codex reads every event that is left, which needs at most about a
     million tokens of output for each day of logs. Filters may be broad for the routine output of
-    a program and must be exact for security events. Whether that works has not been measured on
-    a real host yet. A draft also said that searching is no substitute for reading, that
-    filtering loses nothing, and that logsaw reads the logs from their beginning. The human
-    asked to trim, and those went, as patches for behavior that the goal already rules out. Only
-    bring one back if a run shows that Codex needs it.
+    a program and must be exact for security events, which the fifth run below showed to be too
+    wide a rule. A draft also said that searching is no substitute for reading, that filtering
+    loses nothing, and that logsaw reads the logs from their beginning. The human asked to trim,
+    and those went, as patches for behavior that the goal already rules out. Only bring one back
+    if a run shows that Codex needs it.
   * To judge a change to the instructions, run them on a real host and compare the report with
     what should and should not be in it. Nothing else has been a reliable guide.
   * The human wants Codex to run autonomously: they rejected having to write `hosts/` notes so
@@ -200,7 +200,31 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     read in its notes. With the fourth version Codex read all 3,184 unexpected events of the
     day, but the 780,000 older ones stayed unread. The instructions now tell Codex to run
     `logsaw mark` once it has read every event in the output. The human accepts a backlog that
-    is too large to read with `just mark`. How Codex uses it has not been seen on a real host.
+    is too large to read with `just mark`.
+  * The fifth run, the first with `logsaw mark`, added 50 filters in 10 rounds and they cut the
+    780,000 unexpected events by 6%: about 960 events a filter, against roughly 177,000
+    different messages. Three causes, each from the instructions:
+    * "Read every event, then mark" made the backlog a reading assignment. Codex read the day's
+      events, could not mark them without marking the backlog before them, and each session
+      screened the whole backlog again and read the next few hundred events of it in order.
+    * "Exact for events about ... services, packages" produced one filter for each package or
+      unit, and the same message once for each source that carries it. A third of the new
+      filters had no wildcard in the message.
+    * Nothing said when the filters are done. A typical day already fit the budget, and the
+      excess was in a few busy days, such as a release upgrade.
+  * The human then set the workflow that the instructions now state (December 2026): Codex
+    writes filters from a backlog without reading it event by event and without marking it, and
+    the human runs `just mark` once the filters are done. Having Codex mark the backlog itself
+    was proposed and the human declined. The filters are done when even a busy day fits the
+    budget and, which the human asked for explicitly, Codex judges that each event that is left
+    has to be read to tell whether it is a security issue: whatever a filter can screen needs a
+    filter. The report says whether they are done. The exactness rule now only covers what
+    matters in a security event. None of this has been run on a real host yet.
+  * That took the text from 463 to 572 words, and the human asked for a trimming pass, which
+    left 526. What went: what `logsaw run` and `logsaw mark` do, which `logsaw help` says, the
+    list of kinds of security events, which the examples of what matters replace, and "leave
+    harmless one-offs", which "each kind of event that will happen again" implies. New ideas
+    should replace text like this rather than add to it.
   * Ideas that were discussed but are not implemented: grouping the unexpected events in the
     output, and a separate final Codex pass that writes the report.
 * Codex runs `logsaw mark` itself, so `state/` is writable in its sandbox. Marking outside the

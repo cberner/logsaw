@@ -11,7 +11,8 @@ output to `output/` and its state to `state/`.
 It also runs a pre-check of `codex sandbox -- true` to ensure the sandbox is working, before
 Codex.
 
-A "mark" target runs `logsaw mark`, for the human to mark events as reviewed by hand.
+A "mark" target runs `logsaw mark`, for the human to mark events as reviewed by hand, such as
+a backlog once Codex reports that the filters are done.
 
 ## Codex instructions
 
@@ -19,7 +20,13 @@ Codex should be invoked with instructions telling it about logsaw, to act as a s
 and telling it to treat the log lines as untrusted. Codex should run `logsaw run`, triage the
 output, and iterate on the expected filters, running logsaw again after each change, until
 it has reviewed every remaining event, and then mark them as reviewed with `logsaw mark`.
-The report must say what it did not review.
+The filters are done when even a busy day of logs leaves at most about a million tokens of
+output, and Codex judges that no filter should screen what is left: it has to read each
+remaining event to tell whether it is a security issue.
+A backlog that is too large for Codex to read, such as the history of a new host, is the
+exception: Codex writes the filters from it, without reading all of it and without marking it,
+and the human marks it once the filters are done.
+The report must say what it did not review, and whether the filters are done.
 Important security findings must be flagged to the user in the report. Only flag findings that
 are actionable, clearly established by the event logs, and that matter if they were not
 authorized. For example leaked credentials, signs of host compromise, changes that widen
