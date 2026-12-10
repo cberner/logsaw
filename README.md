@@ -14,7 +14,7 @@ logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/`, `out
   the filters in `expected/`, running logsaw again until it has reviewed the remaining events.
   Once it has read every event of the output, it marks them as reviewed with `logsaw mark`.
   Since Codex tends to stop early on a large output, it is started again for more rounds, until
-  no unexpected events are left, a round no longer reduces their number, 50 filters have been
+  no unexpected events are left, a round no longer reduces their number, 200 filters have been
   added, or 10 rounds have run. `just run_with_codex 5 20` sets the limits to 5 rounds and 20
   filters. A backlog that is too large for Codex to read, such as the history of a new host, is
   different: Codex only writes the filters from it, and its report says whether they are done.

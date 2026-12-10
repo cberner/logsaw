@@ -145,11 +145,11 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * Verification so far: the justfile was run with `just`, the real `logsaw` and a stub `codex`,
   which checks the arguments, working directory and stdin that Codex gets. The Codex source was
   re-read at commit `4a7cc49` (December 2026) for the `output/` change. The human has since run
-  it with the real Codex CLI on a real host, before `state/` was added with a third `--add-dir`.
+  it with the real Codex CLI on a real host, also since `state/` was added with a third `--add-dir`.
 * `run_with_codex` runs Codex in rounds, each a new `codex exec` session with the same flags,
   because a single session stopped long before a large output was triaged. It stops when no
   unexpected events are left, when a round does not reduce their number, when
-  `max_new_filters` (default 50) filters have been added to `expected/` since the start, or
+  `max_new_filters` (default 200) filters have been added to `expected/` since the start, or
   after `max_rounds` (default 10).
   The human asked for these stopping conditions (December 2026). Between rounds the justfile
   runs `logsaw run` outside the sandbox and parses the first line of `run::Status`; a failing
@@ -225,6 +225,22 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     list of kinds of security events, which the examples of what matters replace, and "leave
     harmless one-offs", which "each kind of event that will happen again" implies. New ideas
     should replace text like this rather than add to it.
+  * The sixth run, the first with that workflow, cut 733,000 unexpected events to 618,000 with
+    60 filters in 5 rounds, at about 1,900 events a filter. Codex neither read the backlog in
+    order nor marked it, and its report said that the filters were unfinished. What held it
+    back:
+    * The cap of 50 new filters ended the run after 5 of 10 rounds. The default is now 200.
+    * Filters still matched one message each and pinned 13 to 24 journal fields. Codex also left
+      the largest classes (77,000 bus-lock traps, Secure Boot key fingerprints, firmware
+      timeouts) unfiltered and unread, because their records "lack the context needed to filter
+      them safely". The instructions only named the risk of a filter that is too broad, so they
+      now name the risk of events that nobody reads next to it.
+    * Notes that Codex wrote under earlier instructions ("Keep bus-lock traps ...") still
+      steered it, although the instructions say that they win over notes. The human was advised
+      to move the old notes aside once. If that turns out to be what helps, the instructions
+      need a better answer to stale notes.
+    * A third of the new filters were the same message once for each source that carries it
+      (journal, syslog, kernel, dmesg). That is the host's configuration, not the instructions.
   * Ideas that were discussed but are not implemented: grouping the unexpected events in the
     output, and a separate final Codex pass that writes the report.
 * Codex runs `logsaw mark` itself, so `state/` is writable in its sandbox. Marking outside the

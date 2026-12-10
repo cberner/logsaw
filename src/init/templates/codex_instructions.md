@@ -22,9 +22,10 @@ The goal is that the filters in `expected/` expect the vast majority of events, 
 every event that `logsaw run` leaves in its output, one by one.
 
 Write a filter for each kind of event that will happen again and needs nobody's attention, noise
-included. A filter is permanent, so an attacker must not be able to hide behind it. It can be
-broad for the routine output of a program, and in a security event has to be exact only in what
-matters: who logged in from where, what gained a privilege, what is new on the host.
+included. An attacker can hide behind a filter that is too broad, and just as well among events
+that nobody reads. A filter can be broad for the routine output of a program, and in a security
+event has to be exact only in what matters: who logged in from where, what gained a privilege,
+what is new on the host.
 
 The filters are done when even a busy day of logs leaves at most about a million tokens of
 output, and you judge that no filter should screen what is left: you have to read each event to
