@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde::Deserialize;
@@ -39,6 +41,8 @@ struct Matcher {
     name: String,
     /// Anchored at both ends, so that it has to match the whole value.
     regex: Regex,
+    /// Whether the regex has named groups, whose captures are reported.
+    has_groups: bool,
 }
 
 /// Marks the events of one source as expected. An event is expected if every value of every
@@ -119,52 +123,89 @@ impl Filter {
         &self.source
     }
 
+    /// Almost every call rejects the event, and `run` calls this for every filter on every
+    /// event. So nothing is allocated before all the matchers have matched.
     pub fn apply<'a>(&'a self, event: &'a Event) -> Outcome<'a> {
-        let mut fields_used = vec![false; self.fields.len()];
-        let mut metadata_used = vec![false; self.metadata.len()];
-        let mut captures = Vec::new();
-        let mut unlisted = Vec::new();
-        let values = (event.fields.iter().map(|value| (value, true)))
-            .chain(event.metadata.iter().map(|value| (value, false)));
-        for ((name, value), is_field) in values {
-            let regex = if let Some(index) = find(&self.fields, name) {
-                fields_used[index] = true;
-                &self.fields[index].regex
-            } else if is_field {
-                if !unlisted.contains(&name.as_ref()) {
-                    unlisted.push(name.as_ref());
+        let mut unlisted = false;
+        let mut has_groups = false;
+        for (name, value, is_field) in values(event) {
+            if let Some(matcher) = self.matcher(name, is_field) {
+                if !matcher.regex.is_match(value) {
+                    return Outcome::NotExpected;
                 }
-                continue;
-            } else if let Some(index) = find(&self.metadata, name) {
-                metadata_used[index] = true;
-                &self.metadata[index].regex
+                has_groups |= matcher.has_groups;
             } else {
-                continue;
-            };
-            let Some(captured) = regex.captures(value) else {
-                return Outcome::NotExpected;
-            };
-            captures.extend(
-                regex
-                    .capture_names()
-                    .flatten()
-                    .filter_map(|group| Some((group, captured.name(group)?.as_str()))),
-            );
+                unlisted |= is_field;
+            }
         }
-        if fields_used.contains(&false) || metadata_used.contains(&false) {
-            Outcome::NotExpected
-        } else if !unlisted.is_empty() {
-            Outcome::UnlistedFields(unlisted)
-        } else {
-            Outcome::Expected(captures)
+        // A matcher never matches an event that has no value for it
+        let has_value = |values: &[(Cow<'static, str>, String)], matcher: &Matcher| {
+            values.iter().any(|(name, _)| *name == matcher.name)
+        };
+        let unused = |matcher: &Matcher, is_field: bool| {
+            !has_value(&event.metadata, matcher) && !(is_field && has_value(&event.fields, matcher))
+        };
+        if (self.fields.iter()).any(|matcher| unused(matcher, true))
+            || (self.metadata.iter()).any(|matcher| unused(matcher, false))
+        {
+            return Outcome::NotExpected;
         }
+
+        if unlisted {
+            let mut names = Vec::new();
+            for (name, _) in &event.fields {
+                if find(&self.fields, name).is_none() && !names.contains(&name.as_ref()) {
+                    names.push(name.as_ref());
+                }
+            }
+            return Outcome::UnlistedFields(names);
+        }
+        let mut captures = Vec::new();
+        if has_groups {
+            for (name, value, is_field) in values(event) {
+                let Some(matcher) = self.matcher(name, is_field) else {
+                    continue;
+                };
+                if !matcher.has_groups {
+                    continue;
+                }
+                let Some(captured) = matcher.regex.captures(value) else {
+                    return Outcome::NotExpected;
+                };
+                captures.extend(
+                    (matcher.regex.capture_names().flatten())
+                        .filter_map(|group| Some((group, captured.name(group)?.as_str()))),
+                );
+            }
+        }
+        Outcome::Expected(captures)
+    }
+
+    /// The matcher for a value of an event. A field matcher also applies to metadata.
+    fn matcher(&self, name: &str, is_field: bool) -> Option<&Matcher> {
+        find(&self.fields, name).or_else(|| {
+            if is_field {
+                None
+            } else {
+                find(&self.metadata, name)
+            }
+        })
     }
 }
 
-fn find(matchers: &[Matcher], name: &str) -> Option<usize> {
-    matchers
+/// The name and value of each field and then of each metadata value, and whether it is a field.
+fn values(event: &Event) -> impl Iterator<Item = (&str, &str, bool)> {
+    let fields = (event.fields.iter()).map(|(name, value)| (name.as_ref(), value.as_str(), true));
+    let metadata =
+        (event.metadata.iter()).map(|(name, value)| (name.as_ref(), value.as_str(), false));
+    fields.chain(metadata)
+}
+
+fn find<'a>(matchers: &'a [Matcher], name: &str) -> Option<&'a Matcher> {
+    let index = matchers
         .binary_search_by(|matcher| matcher.name.as_str().cmp(name))
-        .ok()
+        .ok()?;
+    Some(&matchers[index])
 }
 
 /// Compiles the `[field]` or `[metadata]` table of a filter into matchers, sorted by name.
@@ -200,7 +241,12 @@ fn matchers(
             groups.push(group.to_owned());
         }
         let regex = Regex::new(&format!("^(?:{pattern})$")).with_context(context)?;
-        matchers.push(Matcher { name, regex });
+        let has_groups = regex.capture_names().flatten().next().is_some();
+        matchers.push(Matcher {
+            name,
+            regex,
+            has_groups,
+        });
     }
     matchers.sort_by(|a, b| a.name.cmp(&b.name));
     if let Some(pair) = matchers
@@ -343,6 +389,31 @@ mod tests {
             &[],
         );
         assert_eq!(filter.apply(&one), Outcome::NotExpected);
+    }
+
+    #[test]
+    fn mismatch_takes_precedence_over_unlisted_fields() {
+        let filter = filter("[field]\nline = 'ok'\n[metadata]\npath = '/var/log/.*'").unwrap();
+
+        let path = [("path", "/var/log/app.log")];
+        // Each unlisted name is reported once, in the order of the fields
+        let unlisted = event(
+            &[("tty", "a"), ("line", "ok"), ("uid", "0"), ("tty", "b")],
+            &path,
+        );
+        assert_eq!(
+            filter.apply(&unlisted),
+            Outcome::UnlistedFields(vec!["tty", "uid"])
+        );
+        let mismatch = event(&[("tty", "a"), ("line", "failed")], &path);
+        assert_eq!(filter.apply(&mismatch), Outcome::NotExpected);
+        let other_file = event(&[("tty", "a"), ("line", "ok")], &[("path", "/tmp/x")]);
+        assert_eq!(filter.apply(&other_file), Outcome::NotExpected);
+        // A field is no value for a metadata matcher of its name
+        let path_is_field = event(&[("line", "ok"), ("path", "/var/log/app.log")], &[]);
+        assert_eq!(filter.apply(&path_is_field), Outcome::NotExpected);
+        let both = event(&[("line", "ok"), ("path", "/tmp/x")], &path);
+        assert_eq!(filter.apply(&both), Outcome::UnlistedFields(vec!["path"]));
     }
 
     #[test]
