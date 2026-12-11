@@ -287,3 +287,32 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   hand; for the journal it is the `__CURSOR` that the output shows.
 * Control characters in log content are escaped in the output file, since the content is
   untrusted and the file may be viewed in a terminal.
+
+## Performance of `logsaw run`
+
+`run` tries every filter on every event, so its cost is events times filters. On a real desktop
+that was about 8 million events and 600 filters, and Codex runs it several times in each round,
+since the whole history is read again until the human marks it. The human reported that
+`just run_with_codex` took hours (December 2026).
+
+Measured then with the 363 journal filters of that host, on 300,000 journal entries that were
+generated from the filters (half of them match one, the others only differ in the message):
+
+* The regex engine was not the bottleneck: all 363 message patterns took about 10 microseconds
+  for a message, of 170 for an event. A third of `Filter::apply` was memory allocation.
+* `apply` now allocates nothing before every matcher has matched: 57 s became 31 s. The human
+  asked for this change alone, out of the ones below.
+* Measured and not done:
+  * An index of the filters by a field that they match exactly, so that an event only tries
+    the filters that can match it: 20 s alone, 13 s together with the change above.
+  * `regex::RegexSet` for all the patterns of a field: slower than one regex at a time (46 s
+    without the message patterns, 324 s with them).
+  * Hyperscan: 3.5 microseconds for all the message patterns of a message, three times as fast
+    as the regex crate at a part that is a few percent of a run. It is a C++ dependency, has no
+    capture groups and rejected 2 of the 363 patterns as too large.
+* Not measured: several threads, and a faster JSON parser. Without filters, reading and writing
+  the 300,000 entries took 4 s.
+* A change like these has to keep the output the same byte for byte, the statistics of each
+  filter included. To check that, generate events from the filters (a generator of strings from
+  regexes, such as Python's `rstr`, makes values that match) and compare the output of the old
+  and the new binary.
