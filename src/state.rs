@@ -155,6 +155,8 @@ pub fn mark(config_dir: &Path, sources: &[String], position: Option<&str>) -> Re
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use tempfile::TempDir;
 
     use super::*;
@@ -195,7 +197,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app");
         logfile_source(&dir, "web");
-        run(dir.path()).unwrap();
+        run(dir.path(), NonZeroUsize::MIN).unwrap();
         assert_eq!(read_file(&dir, "output/app.state.toml"), ONE);
         assert!(!dir.path().join("state").exists());
 
@@ -213,7 +215,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app");
         logfile_source(&dir, "web");
-        run(dir.path()).unwrap();
+        run(dir.path(), NonZeroUsize::MIN).unwrap();
 
         assert_eq!(
             mark(dir.path(), &["web".to_owned()], None).unwrap(),
@@ -236,7 +238,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app");
         logfile_source(&dir, "web");
-        run(dir.path()).unwrap();
+        run(dir.path(), NonZeroUsize::MIN).unwrap();
         let app = ["app".to_owned()];
 
         let position = "2:089bdc07b544e7b2";
@@ -267,14 +269,14 @@ mod tests {
         logfile_source(&dir, "app");
 
         write_file(&dir, "state/app.toml", "position = \"s=1;i=2\"\n");
-        let message = format!("{:#}", run(dir.path()).err().unwrap());
+        let message = format!("{:#}", run(dir.path(), NonZeroUsize::MIN).err().unwrap());
         assert!(message.contains("invalid position in"), "{message}");
         assert!(message.contains("state/app.toml"), "{message}");
         // The run stops before it replaces the output
         assert!(!dir.path().join("output").exists());
 
         write_file(&dir, "state/app.toml", "position = 4\n");
-        let message = format!("{:#}", run(dir.path()).err().unwrap());
+        let message = format!("{:#}", run(dir.path(), NonZeroUsize::MIN).err().unwrap());
         assert!(message.contains("failed to parse"), "{message}");
 
         fs::remove_file(dir.path().join("state/app.toml")).unwrap();
@@ -298,9 +300,9 @@ mod tests {
         }
 
         // The link in state/ is not a valid state, and marking replaces it
-        assert!(run(dir.path()).is_err());
+        assert!(run(dir.path(), NonZeroUsize::MIN).is_err());
         mark(dir.path(), &["app".to_owned()], Some("2:089bdc07b544e7b2")).unwrap();
-        run(dir.path()).unwrap();
+        run(dir.path(), NonZeroUsize::MIN).unwrap();
         mark_all(&dir).unwrap();
 
         assert_eq!(read_file(&dir, "state/app.toml"), ONE);

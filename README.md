@@ -64,7 +64,8 @@ too broad hides future events.
 `logsaw run` reads the configuration in the current directory and writes every log event that no
 expected filter matches, followed by a summary, to `output/output.txt`. Log content is untrusted,
 so none of it is printed to the console, which only shows the number of unexpected events and the
-path of the output file.
+path of the output file. Events are matched against the filters on several threads: half as many
+as the host has CPUs, or the number given with `--parallelism`.
 
 `logsaw mark` marks the events that the last run read as reviewed, and later runs start after
 them. The position that each source has been reviewed up to is stored in `state/`, which belongs

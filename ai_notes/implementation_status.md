@@ -285,6 +285,8 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
 * `logsaw mark <source> --position <position>` is the design's "explicit position string". It
   leaves the temporary copy in place. For file sources a position is not something to write by
   hand; for the journal it is the `__CURSOR` that the output shows.
+* `logsaw run --parallelism` is not in the design doc's CLI section. The output must not depend
+  on it.
 * Control characters in log content are escaped in the output file, since the content is
   untrusted and the file may be viewed in a terminal.
 
@@ -310,8 +312,22 @@ generated from the filters (half of them match one, the others only differ in th
   * Hyperscan: 3.5 microseconds for all the message patterns of a message, three times as fast
     as the regex crate at a part that is a few percent of a run. It is a C++ dependency, has no
     capture groups and rejected 2 of the 363 patterns as too large.
-* Not measured: several threads, and a faster JSON parser. Without filters, reading and writing
-  the 300,000 entries took 4 s.
+* `run` matches on several threads: `--parallelism`, by default half the CPUs. The human asked
+  for the flag and its default. On the same benchmark and 4 CPUs: 42 s before, 22 s with one
+  thread, 10 s with two, 6.5 s with four, and about 220 MB of memory with any number. (Timings
+  differ between sessions on that machine: the code before took 31 s in an earlier one.)
+  * Each thread has a share of the filters and matches every event against them
+    (`parallel::work_on_each`). Sharing the events among the threads was measured first: 19 s
+    with two threads, 12 s with four, and 125 MB more memory for every thread (1 GB with
+    eight), because a thread needs a cache of its own for every regex that it uses.
+  * A filter is matched against a batch of 1024 events before the next filter is. That is what
+    made one thread faster: 35 s with the filters as the inner loop, 29 s with batches of 256
+    events, 22 s with 1024 or 4096.
+  * With four threads, the thread that reads the source and writes the output used as much CPU
+    as each of the others, and the shares of the filters were even. So more threads than that
+    cannot help much on this benchmark: without filters, reading and writing the 300,000
+    entries takes 4 s.
+  * Not measured: more than 4 CPUs, real logs, and a faster JSON parser.
 * A change like these has to keep the output the same byte for byte, the statistics of each
   filter included. To check that, generate events from the filters (a generator of strings from
   regexes, such as Python's `rstr`, makes values that match) and compare the output of the old

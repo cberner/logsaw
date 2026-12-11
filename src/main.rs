@@ -2,14 +2,17 @@ mod config;
 mod filter;
 mod help;
 mod init;
+mod parallel;
 mod run;
 mod source;
 mod state;
 
 use std::env;
 use std::io::{self, IsTerminal, Write};
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::thread;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
@@ -34,7 +37,12 @@ enum Command {
     },
     /// Write the log events that no expected filter matches, and a summary, to output/output.txt.
     /// Each source is read from the position that it was marked up to
-    Run,
+    Run {
+        /// Number of threads that match events against the expected filters. The default is half
+        /// the number of CPUs
+        #[arg(long, default_value_t = default_parallelism())]
+        parallelism: NonZeroUsize,
+    },
     /// Mark the events that the last run read as reviewed, so that later runs start after them
     Mark {
         /// Only mark these sources
@@ -87,7 +95,7 @@ fn execute(command: Command) -> Result<()> {
                 println!("Review sources/ and then run: just run_with_codex");
             }
         }
-        Command::Run => println!("{}", run::run(&config_dir()?)?),
+        Command::Run { parallelism } => println!("{}", run::run(&config_dir()?, parallelism)?),
         Command::Mark { sources, position } => {
             let marked = state::mark(&config_dir()?, &sources, position.as_deref())?;
             println!("Marked as reviewed: {}", marked.join(", "));
@@ -110,6 +118,11 @@ fn execute(command: Command) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn default_parallelism() -> NonZeroUsize {
+    let cpus = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    NonZeroUsize::new(cpus / 2).unwrap_or(NonZeroUsize::MIN)
 }
 
 /// The configuration lives in the directory that logsaw is invoked from.
