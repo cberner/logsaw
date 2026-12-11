@@ -121,6 +121,54 @@ fn mark_makes_later_runs_start_after_reviewed_events() {
 }
 
 #[test]
+fn run_takes_number_of_threads() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "sources/app.toml",
+        "source_type = \"logfile\"\n\n[config]\nfile_pattern = \"logs/app.log\"\n",
+    );
+    for id in ["one", "two", "three"] {
+        write(
+            &dir,
+            &format!("expected/{id}.toml"),
+            &format!("id = \"{id}\"\nsource = \"app\"\nreason = \"r\"\n[field]\nline = '{id}'\n"),
+        );
+    }
+    write(&dir, "logs/app.log", &"one\ntwo\nsurprise\n".repeat(1000));
+
+    let mut outputs = Vec::new();
+    for parallelism in ["1", "2", "5"] {
+        let output = logsaw(&dir, &["run", "--parallelism", parallelism]);
+
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.starts_with("Unexpected events: 1000 of 3000\n"),
+            "{stdout}"
+        );
+        outputs.push(fs::read_to_string(dir.path().join("output/output.txt")).unwrap());
+    }
+    assert!(
+        outputs[0].ends_with(
+            "app: 3000 events, 1000 unexpected\n\
+             \x20 one: 1000 events\n\
+             \x20 three: 0 events\n\
+             \x20 two: 1000 events\n"
+        ),
+        "{}",
+        outputs[0]
+    );
+    assert!(outputs[1] == outputs[0] && outputs[2] == outputs[0]);
+
+    let output = logsaw(&dir, &["run", "--parallelism", "0"]);
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("--parallelism"), "{stderr}");
+}
+
+#[test]
 fn run_fails_on_invalid_configuration() {
     let dir = TempDir::new().unwrap();
     write(

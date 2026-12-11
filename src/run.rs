@@ -3,12 +3,15 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::io::{BufWriter, Write};
+use std::iter;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
 use crate::config::Config;
 use crate::filter::{Filter, Outcome};
+use crate::parallel;
 use crate::source::{Event, Source};
 use crate::state;
 
@@ -22,6 +25,11 @@ pub const OUTPUT_FILE: &str = "output.txt";
 
 /// Number of values listed in the summary for each named capture group, and of unlisted fields.
 const TOP_VALUES: usize = 5;
+
+/// Number of events that are matched at a time. A filter is matched against all of them before
+/// the next filter is, which keeps its regexes in the CPU cache. They are few enough that the
+/// events that are held in memory stay small.
+const BATCH: usize = 1024;
 
 /// What a run reports on the console. Log content is untrusted and is only ever written to the
 /// output file, so this must not hold anything that is derived from it. The `run_with_codex`
@@ -46,8 +54,9 @@ impl fmt::Display for Status {
 /// Reads the events of every source that follow its marked position, and writes those that no
 /// filter expects, followed by a summary of every source, to the output file. Each run replaces
 /// the output of the previous one, along with the positions that it reached, so that
-/// `logsaw mark` always marks what the output file covers.
-pub fn run(config_dir: &Path) -> Result<Status> {
+/// `logsaw mark` always marks what the output file covers. The output does not depend on the
+/// number of threads.
+pub fn run(config_dir: &Path, threads: NonZeroUsize) -> Result<Status> {
     let config = Config::load(config_dir)?;
     let mut starts = Vec::new();
     for (name, source) in &config.sources {
@@ -73,8 +82,14 @@ pub fn run(config_dir: &Path) -> Result<Status> {
             .iter()
             .filter(|filter| filter.source() == name)
             .collect();
-        let (summary, position) =
-            process(name, source.as_ref(), start.as_deref(), filters, &mut out)?;
+        let (summary, position) = process(
+            name,
+            source.as_ref(),
+            start.as_deref(),
+            filters,
+            threads,
+            &mut out,
+        )?;
         summaries.push(summary);
         positions.push((name, position));
     }
@@ -111,55 +126,103 @@ fn create_output_file(path: &Path) -> io::Result<File> {
 
 /// Writes the unexpected events of a source as they are read, rather than collecting them, since
 /// a log can be large. Also returns the position that the source was read up to.
+///
+/// Matching every event against every filter takes most of the time of a run. Each thread does
+/// that for its own share of the filters, rather than of the events, so that a regex is only
+/// ever used by one thread: a thread needs a cache of its own for every regex that it uses, and
+/// those caches are most of the memory of a run. The source is read and the output is written on
+/// the calling thread, one batch of events at a time.
 fn process<'a>(
     name: &'a str,
     source: &dyn Source,
     start: Option<&str>,
     filters: Vec<&'a Filter>,
+    threads: NonZeroUsize,
     out: &mut dyn Write,
 ) -> Result<(SourceSummary<'a>, Option<String>)> {
     let mut summary = SourceSummary {
         name,
         events: 0,
         unexpected: 0,
-        filters: filters
-            .into_iter()
-            .map(|filter| (filter, FilterStats::default()))
+        filters: (filters.iter())
+            .map(|&filter| (filter, FilterStats::default()))
             .collect(),
     };
+    let mut shares: Vec<Share> = Vec::new();
+    shares.resize_with(threads.get().min(filters.len()).max(1), Vec::new);
+    for (index, filter) in filters.into_iter().enumerate() {
+        let share = index % shares.len();
+        shares[share].push((index, filter, FilterStats::default()));
+    }
+
     let context = || format!("failed to read source '{name}'");
     let mut events = source.events(start).with_context(context)?;
-    for event in events.by_ref() {
-        let event = event.with_context(context)?;
-        summary.events += 1;
-        // Every filter is tried, so that each filter's statistics cover all the events it matches
-        let mut expected = false;
-        let mut near_misses = Vec::new();
-        for (index, (filter, stats)) in summary.filters.iter_mut().enumerate() {
-            match filter.apply(&event) {
-                Outcome::Expected(captures) => {
-                    expected = true;
-                    stats.record(&captures);
-                }
-                Outcome::UnlistedFields(names) => near_misses.push((index, names)),
-                Outcome::NotExpected => {}
-            }
+    let mut ended = false;
+    let batches = iter::from_fn(|| {
+        if ended {
+            return None;
         }
-        if !expected {
-            if summary.unexpected == 0 {
-                writeln!(out, "=== {name}: unexpected events ===")?;
-            }
-            summary.unexpected += 1;
-            write_event(&event, out)?;
-            for (index, names) in near_misses {
-                summary.filters[index].1.record_near_miss(&names);
-            }
+        let batch: Result<Vec<Event>> = events.by_ref().take(BATCH).collect();
+        // A source is not read again once it has ended or failed
+        ended = !matches!(&batch, Ok(batch) if batch.len() == BATCH);
+        match batch {
+            Ok(batch) if batch.is_empty() => None,
+            batch => Some(batch.with_context(context)),
         }
-    }
+    });
+    let shares = parallel::work_on_each(
+        shares,
+        batches,
+        |share, batch| match_batch(share, batch),
+        |batch, found| summary.add(batch, &found, out),
+    )?;
     if summary.unexpected > 0 {
         writeln!(out)?;
     }
+    for (index, _, expected) in shares.into_iter().flatten() {
+        let stats = &mut summary.filters[index].1;
+        stats.events = expected.events;
+        stats.captures = expected.captures;
+    }
     Ok((summary, events.reached()))
+}
+
+/// The filters that a thread matches the events against: for each, its index among the filters
+/// of the source, and the statistics of the events that it expects. Near misses are counted on
+/// the calling thread instead, since they depend on what the filters of every thread found.
+type Share<'a> = Vec<(usize, &'a Filter, FilterStats)>;
+
+/// What a share of the filters found in a batch of events.
+struct Found {
+    /// Whether one of the filters expects each event.
+    expected: Vec<bool>,
+    /// Filters that would have matched an event, but for fields that they lack a matcher for:
+    /// the indexes of the event and of the filter, and the names of those fields.
+    near_misses: Vec<(usize, usize, Vec<String>)>,
+}
+
+fn match_batch(share: &mut Share, events: &[Event]) -> Found {
+    let mut found = Found {
+        expected: vec![false; events.len()],
+        near_misses: Vec::new(),
+    };
+    // Every filter is tried, so that each filter's statistics cover all the events it matches
+    for (filter_index, filter, stats) in share.iter_mut() {
+        for (event_index, event) in events.iter().enumerate() {
+            match filter.apply(event) {
+                Outcome::Expected(captures) => {
+                    found.expected[event_index] = true;
+                    stats.record(&captures);
+                }
+                Outcome::UnlistedFields(names) => {
+                    let names = names.into_iter().map(str::to_owned).collect();
+                    found.near_misses.push((event_index, *filter_index, names));
+                }
+                Outcome::NotExpected => {}
+            }
+        }
+    }
+    found
 }
 
 /// Writes an event as a line `event`, followed by one indented line per value: the metadata,
@@ -183,6 +246,28 @@ struct SourceSummary<'a> {
 }
 
 impl SourceSummary<'_> {
+    /// Writes the events of a batch that no filter expects, and counts their near misses, given
+    /// what every share of the filters found.
+    fn add(&mut self, events: &[Event], found: &[Found], out: &mut dyn Write) -> Result<()> {
+        let expected = |event: usize| found.iter().any(|found| found.expected[event]);
+        for (index, event) in events.iter().enumerate() {
+            self.events += 1;
+            if !expected(index) {
+                if self.unexpected == 0 {
+                    writeln!(out, "=== {}: unexpected events ===", self.name)?;
+                }
+                self.unexpected += 1;
+                write_event(event, out)?;
+            }
+        }
+        for (event, filter, names) in found.iter().flat_map(|found| &found.near_misses) {
+            if !expected(*event) {
+                self.filters[*filter].1.record_near_miss(names);
+            }
+        }
+        Ok(())
+    }
+
     fn write(&self, out: &mut dyn Write) -> Result<()> {
         writeln!(
             out,
@@ -245,10 +330,10 @@ impl FilterStats {
         }
     }
 
-    fn record_near_miss(&mut self, unlisted: &[&str]) {
+    fn record_near_miss(&mut self, unlisted: &[String]) {
         self.near_misses += 1;
-        for &name in unlisted {
-            *self.unlisted.entry(name.to_owned()).or_default() += 1;
+        for name in unlisted {
+            *self.unlisted.entry(name.clone()).or_default() += 1;
         }
     }
 }
@@ -284,6 +369,8 @@ mod tests {
 
     use super::*;
 
+    const THREADS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+
     fn write(dir: &TempDir, name: &str, contents: &str) {
         let path = dir.path().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -315,7 +402,7 @@ mod tests {
 
     /// Returns the output, with the directory removed from the paths of the log files.
     fn run_to_string(dir: &TempDir) -> String {
-        let status = run(dir.path()).unwrap();
+        let status = run(dir.path(), THREADS).unwrap();
         let output = fs::read_to_string(status.output_path).unwrap();
         output.replace(&format!("{}/", dir.path().display()), "")
     }
@@ -367,6 +454,89 @@ mod tests {
              web: 1 event, 0 unexpected\n\
              \x20 web-index: 1 event\n"
         );
+    }
+
+    #[test]
+    fn output_does_not_depend_on_number_of_threads() {
+        let dir = TempDir::new().unwrap();
+        // Several batches, of which the first has no unexpected event and the last is not full
+        let mut log = String::new();
+        for index in 0..5000 {
+            match index % 7 {
+                _ if index < 1500 => log += &format!("login by user{}\n", index % 3),
+                0 => log += &format!("surprise {index}\n"),
+                1 => log += "tick\n",
+                _ => log += &format!("login by user{}\n", index % 11),
+            }
+        }
+        logfile_source(&dir, "app", &log);
+        // More filters than some of the numbers of threads, and fewer than others. Two of them
+        // expect the same events, and one is a near miss of every event
+        filter(&dir, "login", "app", r"login by (?P<user>\w+)");
+        filter(&dir, "never", "app", "never");
+        filter(&dir, "tick", "app", "tick");
+        filter(&dir, "user0", "app", "login by user0");
+        write(
+            &dir,
+            "expected/narrow.toml",
+            "id = \"narrow\"\nsource = \"app\"\nreason = \"r\"\n[field]\n[metadata]\npath = '.*'\n",
+        );
+        let output = |threads| {
+            let status = run(dir.path(), NonZeroUsize::new(threads).unwrap()).unwrap();
+            fs::read_to_string(status.output_path).unwrap()
+        };
+
+        let single = output(1);
+
+        assert!(
+            single.starts_with("=== app: unexpected events ===\nevent\n"),
+            "{single}"
+        );
+        assert_eq!(single.matches("unexpected events ===").count(), 1);
+        let surprises: Vec<_> = (single.lines())
+            .filter_map(|line| line.strip_prefix("  line: surprise "))
+            .map(|index| index.parse::<usize>().unwrap())
+            .collect();
+        let expected: Vec<_> = (1500..5000).filter(|index| index % 7 == 0).collect();
+        assert_eq!(surprises, expected);
+        assert!(
+            single.ends_with(
+                "\n\n=== Summary ===\n\
+                 app: 5000 events, 500 unexpected\n\
+                 \x20 login: 4000 events\n\
+                 \x20   user: user0 (728), user1 (727), user2 (727), user3 (228), user4 (228), \
+                 6 more\n\
+                 \x20 narrow: 0 events\n\
+                 \x20   near misses: 500 events, with fields that it has no matcher for: \
+                 line (500)\n\
+                 \x20 never: 0 events\n\
+                 \x20 tick: 500 events\n\
+                 \x20 user0: 728 events\n"
+            ),
+            "{single}"
+        );
+        for threads in [2, 3, 8] {
+            assert_eq!(output(threads), single, "{threads} threads");
+        }
+    }
+
+    #[test]
+    fn reads_logs_that_end_with_full_batch() {
+        for events in [0, 1, BATCH - 1, BATCH, BATCH + 1, 2 * BATCH] {
+            for threads in [1, 2] {
+                let dir = TempDir::new().unwrap();
+                logfile_source(&dir, "app", &"surprise\n".repeat(events));
+                filter(&dir, "never", "app", "never");
+                filter(&dir, "nor", "app", "nor");
+
+                let status = run(dir.path(), NonZeroUsize::new(threads).unwrap()).unwrap();
+
+                assert_eq!(
+                    status.to_string().lines().next().unwrap(),
+                    format!("Unexpected events: {events} of {events}")
+                );
+            }
+        }
     }
 
     #[test]
@@ -472,7 +642,7 @@ mod tests {
         );
         let output_path = dir.path().join("output/output.txt");
 
-        let status = run(dir.path()).unwrap();
+        let status = run(dir.path(), THREADS).unwrap();
 
         assert_eq!(
             status.to_string(),
@@ -506,7 +676,7 @@ mod tests {
             "position of an earlier run\n",
         );
 
-        assert!(run(dir.path()).is_err());
+        assert!(run(dir.path(), THREADS).is_err());
 
         assert_eq!(
             fs::read_to_string(dir.path().join("output/output.txt")).unwrap(),
@@ -520,10 +690,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app", "ok\nsurprise\n");
         filter(&dir, "ok", "app", "ok");
-        run(dir.path()).unwrap();
+        run(dir.path(), THREADS).unwrap();
 
         // Nothing is marked yet, so the next run reads the same events
-        let status = run(dir.path()).unwrap();
+        let status = run(dir.path(), THREADS).unwrap();
         assert!(
             status
                 .to_string()
@@ -549,7 +719,7 @@ mod tests {
     fn failed_run_leaves_nothing_to_mark() {
         let dir = TempDir::new().unwrap();
         logfile_source(&dir, "app", "ok\n");
-        run(dir.path()).unwrap();
+        run(dir.path(), THREADS).unwrap();
         assert!(dir.path().join("output/app.state.toml").exists());
 
         // Not a gzip file, so reading it fails
@@ -563,7 +733,7 @@ mod tests {
                 log_path.display()
             ),
         );
-        assert!(run(dir.path()).is_err());
+        assert!(run(dir.path(), THREADS).is_err());
 
         assert!(!dir.path().join("output/app.state.toml").exists());
         assert!(state::mark(dir.path(), &[], None).is_err());
@@ -582,7 +752,7 @@ mod tests {
         )
         .unwrap();
 
-        run(dir.path()).unwrap();
+        run(dir.path(), THREADS).unwrap();
 
         let output_path = dir.path().join("output/output.txt");
         assert!(!output_path.is_symlink());
