@@ -11,8 +11,8 @@
 #   and keep the temporary directories read-only.
 # * Web search and ChatGPT apps are turned off, because they do not run in the sandbox.
 # * --ignore-user-config and --ignore-rules keep the MCP servers and the sandbox exemptions of
-#   your own Codex configuration out of this run. To choose a model, add --model. The reasoning
-#   effort is set with model_reasoning_effort.
+#   your own Codex configuration out of this run. The model is set with --model, and its
+#   reasoning effort with model_reasoning_effort.
 # * project_doc_max_bytes=0 stops Codex from loading an AGENTS.md from a directory that it can
 #   write to, so that one run cannot leave instructions for the next.
 #
@@ -58,6 +58,7 @@ run_with_codex max_rounds="10" max_new_filters="200":
     for ((round = 1; round <= max_rounds; round++)); do
         echo "=== run_with_codex: round $round of at most $max_rounds ==="
         (cd reports && codex exec \
+            --model gpt-6.3-astra \
             --skip-git-repo-check \
             --ignore-user-config \
             --ignore-rules \

@@ -53,9 +53,9 @@ runs, `logsaw run` and `logsaw mark` included, have no network access, and can o
 `expected/`, `reports/`, `output/` and `state/`. They can still read every file that your user
 can read. Web search and
 ChatGPT apps are turned off, and your own Codex configuration is ignored, apart from your login.
-Codex runs with high reasoning effort. To choose a model, add `--model` to the `justfile`, and to
-choose another reasoning effort, change `model_reasoning_effort` there. `logsaw` has to be on the
-`PATH` that Codex runs commands with.
+Codex runs GPT-6.3 Astra with high reasoning effort. To choose another model or reasoning effort,
+change `--model` and `model_reasoning_effort` in the `justfile`. `logsaw` has to be on the `PATH`
+that Codex runs commands with.
 
 The helpers need `just`, the Codex CLI, and either a Codex login (`codex login`) or
 `CODEX_API_KEY`. Review what Codex changed in `expected/` before you commit it: a filter that is

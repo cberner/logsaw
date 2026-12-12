@@ -14,6 +14,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 
+use super::CODEX_MODEL;
 use crate::config::SOURCES_DIR;
 use crate::help;
 use crate::source::SourceConfig;
@@ -132,6 +133,8 @@ fn run_codex(codex: &Path, config_dir: &Path) -> Result<TempDir> {
         .current_dir(&workspace)
         .args([
             "exec",
+            "--model",
+            CODEX_MODEL,
             "--skip-git-repo-check",
             "--ignore-user-config",
             "--ignore-rules",
@@ -489,7 +492,7 @@ if [ "$1" = sandbox ]; then
     exit 0
 fi
 case "$*" in
-    "exec "*"--sandbox workspace-write "*"sandbox_workspace_write.network_access=false "*" -") ;;
+    "exec --model gpt-6.3-astra "*"--sandbox workspace-write "*"sandbox_workspace_write.network_access=false "*" -") ;;
     *) echo "unexpected arguments: $*" >&2; exit 1 ;;
 esac
 [ "$(basename "$PWD")" = proposed ]
