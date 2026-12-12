@@ -132,6 +132,11 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   * `model_reasoning_effort=high`: the human asked for high reasoning effort for
     `run_with_codex` (December 2026). The key is in the frozen list of `-c` keys. Source
     discovery in `init` does not set it.
+  * `--model gpt-6.3-astra`: the human asked for it (December 2026), after a run on their host
+    with it went much better than one with Codex's default model. Source discovery uses it too
+    (`init::CODEX_MODEL`; a test keeps the justfile template in step). It costs four times as
+    much for a token as GPT-6.2 Sol. A pinned ID has to follow OpenAI's retirements, and
+    `codex exec` fails, which ends `run_with_codex` with an error, for an account without it.
   * `project_doc_max_bytes=0`: otherwise an `AGENTS.md` written into `reports/` by one run
     would be loaded as instructions by the next.
   * `approval_policy=never`: `codex exec` rejects every approval request anyway. This tells the
@@ -241,6 +246,14 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
       need a better answer to stale notes.
     * A third of the new filters were the same message once for each source that carries it
       (journal, syslog, kernel, dmesg). That is the host's configuration, not the instructions.
+  * With GPT-6.3 Astra the human asked whether the instructions can be trimmed further
+    (December 2026). Nothing was cut. OpenAI's guidance for Astra is to drop recipes and
+    overly specific guidance, which can now overconstrain it, and to keep the definition of
+    done, where to stop and what to report. The text has no method left: every sentence is a
+    fact that Codex cannot discover, what the human wants, the definition of done or a
+    security constraint. If a run shows that Astra is held back, the candidates are the
+    sentence on how broad a filter may be and the one that puts the instructions above the
+    notes. Remove one at a time and compare the runs.
   * Ideas that were discussed but are not implemented: grouping the unexpected events in the
     output, and a separate final Codex pass that writes the report.
 * Codex runs `logsaw mark` itself, so `state/` is writable in its sandbox. Marking outside the

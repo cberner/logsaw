@@ -15,6 +15,9 @@ pub use discover::{find_codex, offer as offer_source_discovery};
 const HOSTS_DIR: &str = "hosts";
 const REPORTS_DIR: &str = "reports";
 
+/// The model that Codex runs with. The justfile template names it as well.
+const CODEX_MODEL: &str = "gpt-6.3-astra";
+
 /// The helpers that run Codex as the security analyst, as the path in the initialized directory
 /// and the contents. The `codex exec` flags in the justfile are the sandbox that isolates Codex
 /// from the host, and are the part to review most carefully when changing any of these.
@@ -161,6 +164,8 @@ mod tests {
         let justfile = fs::read_to_string(dir.path().join("justfile")).unwrap();
         assert!(justfile.contains("\nrun_with_codex "), "{justfile}");
         assert!(justfile.contains("\nmark:\n"), "{justfile}");
+        let model = format!("codex exec \\\n            --model {CODEX_MODEL} \\\n");
+        assert!(justfile.contains(&model), "{justfile}");
         // Not a git repository
         assert_eq!(gitignore(&dir), "target\n");
     }
