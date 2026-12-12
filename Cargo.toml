@@ -2,7 +2,7 @@
 name = "logsaw"
 description = "Log analysis tool"
 readme = "README.md"
-version = "0.0.0"
+version = "0.0.1"
 license = "MIT OR Apache-2.0"
 edition = "2024"
 repository = "https://github.com/cberner/logsaw"
