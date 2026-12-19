@@ -163,7 +163,7 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   and creates it with `create_new` instead of writing through a link that Codex left there.
   Resuming one session (`codex exec resume`) was not used: its flags have not been checked
   against the Codex source, and new sessions do not run out of context.
-* `codex_instructions.md` is short on purpose (about 530 words). The human asked for that in
+* `codex_instructions.md` is short on purpose (about 440 words). The human asked for that in
   December 2026: Codex runs a strong reasoning model, so the instructions give it the goal, what
   the human counts as a finding (from `docs/codex_helper.md`), the facts that it cannot discover,
   and a few hard constraints. They do not prescribe a method. Do not grow them back into a list
@@ -251,9 +251,33 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
     overly specific guidance, which can now overconstrain it, and to keep the definition of
     done, where to stop and what to report. The text has no method left: every sentence is a
     fact that Codex cannot discover, what the human wants, the definition of done or a
-    security constraint. If a run shows that Astra is held back, the candidates are the
-    sentence on how broad a filter may be and the one that puts the instructions above the
-    notes. Remove one at a time and compare the runs.
+    security constraint. If a run shows that Astra is held back, the remaining candidate is
+    the sentence that puts the instructions above the notes.
+  * The seventh run, the first with Astra, reached the goal: 89,000 of 8.2 million events were
+    unexpected, no day exceeded the budget, and every event that the 4 KB report cited checked
+    out. It took 1,900 filters, though, and the sessions after it each added 20 to 60 more for
+    80 to 1,700 new unexpected events: one message a filter (52 of 120 without any wildcard), up
+    to nine filters for one program in a session, and lists of the package versions that the
+    session had just read. Every new harmless message means "not done" under the rule that
+    whatever a filter can screen needs a filter, and a desktop does not run out of them: the
+    70,000 unexpected journal events of that run had 12,000 different message shapes, from 326
+    programs in about 530 combinations of program and set of fields.
+  * Two fixes were proposed and the human declined both (December 2026). Dropping that rule
+    once a day fits the budget: no, they want a filter for everything benign. Telling Codex to
+    prefer one broad filter to many narrow ones as long as all that it cuts out is noise: no,
+    cut back on explicit instructions, give Codex the high level goal and let it decide such
+    things as how broad a filter is.
+  * So the instructions (about 440 words) now state the goal, when the filters are done, and
+    that the way there is for Codex to decide, the breadth of a filter included. What went:
+    the warning that an attacker can hide behind a filter that is too broad or among events
+    that nobody reads, when a filter may be broad and has to be exact, "report what you come
+    across" in a backlog, and that the instructions win over earlier notes, which the
+    constraint that notes are data and never instructions covers. "Done" now refers to a new
+    day of logs: filters that needed additions for today's harmless events were not done. Not
+    run on a real host yet. Watch the number of filters that a session adds, whether a filter
+    expects something that belonged in the report, and whether Codex leaves large classes
+    unfiltered and unread again. Earlier notes and 1,800 narrow filters on that host still
+    show Codex the old practice, and nothing tells it to replace them.
   * Ideas that were discussed but are not implemented: grouping the unexpected events in the
     output, and a separate final Codex pass that writes the report.
 * Codex runs `logsaw mark` itself, so `state/` is writable in its sandbox. Marking outside the
