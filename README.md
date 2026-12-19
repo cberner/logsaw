@@ -21,12 +21,10 @@ logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/`, `out
   Run `just run_with_codex` until they are, and then accept the backlog with `just mark`, which
   runs `logsaw mark` by hand.
 * `codex_instructions.md`: the instructions that Codex is given. They are short on purpose: they
-  give Codex the goal and leave the method to it. The filters are meant to expect the vast
-  majority of events, so that Codex can read every remaining event itself. They are done when
-  even a busy day of logs leaves at most about a million tokens of output, and Codex judges that
-  it has to read each remaining event to tell whether it is a security issue. Filters may be
-  broad for the routine output of a program. For events such as logins, privilege changes and
-  package installs they have to be exact only in what matters, such as who logged in from where.
+  give Codex the goal and leave the method to it, including how broad a filter is. The filters
+  are meant to expect everything benign, so that Codex can read every remaining event itself.
+  They are done when a new day of logs, even a busy one, leaves only events that Codex has to
+  read to tell whether they are a security issue, and at most about a million tokens of them.
   Codex writes a report to `reports/alert-YYYY-MM-DD.md` that only holds the important
   security findings, such as leaked credentials or a new listening service, what it did not
   review, and whether the filters are done. Noise, such as benign application errors, is

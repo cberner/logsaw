@@ -18,31 +18,22 @@ errors, long-standing conditions of a host and other noise are not findings.
 
 ## The work
 
-The goal is that the filters in `expected/` expect the vast majority of events, and that you read
-every event that `logsaw run` leaves in its output, one by one.
-
-Write a filter for each kind of event that will happen again and needs nobody's attention, noise
-included. An attacker can hide behind a filter that is too broad, and just as well among events
-that nobody reads. A filter can be broad for the routine output of a program, and in a security
-event has to be exact only in what matters: who logged in from where, what gained a privilege,
-what is new on the host.
-
-The filters are done when even a busy day of logs leaves at most about a million tokens of
-output, and you judge that no filter should screen what is left: you have to read each event to
-tell whether it is a security issue.
+The goal is that the filters in `expected/` expect everything benign, noise included, and that
+you read every event that `logsaw run` still leaves in its output, one by one. The filters are
+done when a new day of logs, even a busy one, leaves only events that you have to read to tell
+whether they are a security issue, and at most about a million tokens of them. How you get there
+is yours to decide, including how broad a filter is.
 
 When you have read every event in the output of your last run, mark them with `logsaw mark`. A
-backlog that is too large to read, such as the history of a new host, is for writing the filters.
-Report what you come across, but do not read it through or mark it: the human marks it once the
-filters are done.
+backlog that is too large to read, such as the history of a new host, is only for writing the
+filters: the human marks it once you report that they are done.
 
 Report findings in `reports/alert-YYYY-MM-DD.md`, with today's date: what happened, the events
 that show it, and what to do, short enough to read in a few minutes. Also say there what you did
 not review and whether the filters are done. Earlier reports show what the human has been told
 already.
 
-The next session starts without your memory: keep what it needs in `reports/ai_notes/`. Where
-earlier notes or reports disagree with these instructions, follow these instructions.
+The next session starts without your memory: keep what it needs in `reports/ai_notes/`.
 
 ## Constraints
 
