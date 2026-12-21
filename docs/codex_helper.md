@@ -11,6 +11,12 @@ output to `output/` and its state to `state/`.
 It also runs a pre-check of `codex sandbox -- true` to ensure the sandbox is working, before
 Codex.
 
+When the target ends, however it ends, it tells the human whether a report that Codex wrote or
+changed in this run holds an alert: prominently if one does (bold red and the terminal bell on
+a terminal), and with a warning if Codex wrote no report or a report does not say. Reports are
+written from untrusted log content, so the target only compares their first line, which Codex
+sets as described below, and prints nothing from a report.
+
 A "mark" target runs `logsaw mark`, for the human to mark events as reviewed by hand, such as
 a backlog once Codex reports that the filters are done.
 
@@ -27,6 +33,7 @@ A backlog that is too large for Codex to read, such as the history of a new host
 exception: Codex writes the filters from it, without reading all of it and without marking it,
 and the human marks it once the filters are done.
 The report must say what it did not review, and whether the filters are done.
+The first line of the report must be `# ALERT` if it holds a finding, and `# No alert` if not.
 Important security findings must be flagged to the user in the report. Only flag findings that
 are actionable, clearly established by the event logs, and that matter if they were not
 authorized. For example leaked credentials, signs of host compromise, changes that widen

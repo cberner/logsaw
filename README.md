@@ -19,7 +19,10 @@ logsaw directory. It creates `sources/`, `expected/`, `hosts/`, `reports/`, `out
   filters. A backlog that is too large for Codex to read, such as the history of a new host, is
   different: Codex only writes the filters from it, and its report says whether they are done.
   Run `just run_with_codex` until they are, and then accept the backlog with `just mark`, which
-  runs `logsaw mark` by hand.
+  runs `logsaw mark` by hand. The last lines of a run say whether Codex reported an alert: in
+  bold red, with the terminal bell, if a report that it wrote in this run begins with the line
+  `# ALERT`. A report without a finding begins with `# No alert`. A run without a report, or
+  with one that begins with neither line, ends with a warning. Set `NO_COLOR` for no colors.
 * `codex_instructions.md`: the instructions that Codex is given. They are short on purpose: they
   give Codex the goal and leave the method to it, including how broad a filter is. The filters
   are meant to expect everything benign, so that Codex can read every remaining event itself.

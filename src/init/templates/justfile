@@ -27,6 +27,11 @@
 # different: Codex only writes the filters from it, and its report says whether they are done.
 # Run this target until they are, and then accept the backlog with `just mark`, which marks
 # everything that the last `logsaw run` read.
+#
+# However the run ends, its last lines say whether a report that Codex wrote or changed in it
+# holds an alert: in bold red, with the terminal bell, if one does. The instructions tell Codex
+# to begin a report with the line "# ALERT" or "# No alert". Reports are written from untrusted
+# log content, so only that line is compared, and nothing from a report is printed.
 
 # Have Codex run logsaw in its sandbox, triage the output and refine the expected filters
 run_with_codex max_rounds="10" max_new_filters="200":
@@ -52,6 +57,48 @@ run_with_codex max_rounds="10" max_new_filters="200":
         status=$(logsaw run) || return 0
         sed -n 's/^Unexpected events: \([0-9][0-9]*\) of [0-9][0-9]*$/\1/p' <<<"$status"
     }
+
+    reports() {
+        find reports -maxdepth 1 -type f \
+            -name 'alert-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md' -exec cksum {} + |
+            LC_ALL=C sort
+    }
+    initial_reports=$(reports)
+    report_alerts() {
+        local red= yellow= green= normal= report first alerts= unclear= clear=
+        if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+            red=$'\033[1;31m' yellow=$'\033[1;33m' green=$'\033[32m' normal=$'\033[0m'
+        fi
+        while read -r _ _ report; do
+            first=
+            IFS= read -r -n 16 first <"$report" || true
+            case ${first%$'\r'} in
+                '# ALERT'*) alerts+="    $report"$'\n' ;;
+                '# No alert') clear+="    $report"$'\n' ;;
+                *) unclear+="    $report"$'\n' ;;
+            esac
+        done < <(LC_ALL=C comm -13 <(echo "$initial_reports") <(reports))
+        if [[ -n $alerts ]]; then
+            if [[ -t 1 ]]; then printf '\a'; fi
+            printf '%s\n' "$red" \
+                "==================================================================" \
+                "  SECURITY ALERT: Codex reported a finding that you have to act on." \
+                "  Read:" \
+                "${alerts%$'\n'}" \
+                "==================================================================$normal"
+        fi
+        if [[ -n $unclear ]]; then
+            printf '%s\n' "${yellow}WARNING: Codex did not say whether there is an alert in:" \
+                "${unclear%$'\n'}$normal"
+        elif [[ -z $alerts && -z $clear ]]; then
+            printf '%s\n' "${yellow}WARNING: Codex wrote no report in this run." \
+                "    It is not known whether there is an alert.$normal"
+        elif [[ -z $alerts ]]; then
+            printf '%s\n' "${green}No alert: Codex reported nothing that you have to act on in:" \
+                "${clear%$'\n'}$normal"
+        fi
+    }
+    trap report_alerts EXIT
 
     initial_filters=$(filters)
     before=$(unexpected_events)
