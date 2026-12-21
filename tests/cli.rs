@@ -277,6 +277,132 @@ fn init_force_updates_directory_that_is_not_empty() {
     assert!(instructions.contains("logsaw run"), "{instructions}");
 }
 
+/// Runs one round of the `run_with_codex` recipe from the justfile that `logsaw init` writes,
+/// with a fake `codex` first on `PATH`: a shell script with the given body, which runs in
+/// `reports/` like Codex. Bash runs the recipe directly, so that the tests do not need `just`.
+#[cfg(unix)]
+fn run_with_codex(dir: &TempDir, codex: &str) -> (bool, String) {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    if !dir.path().join("justfile").exists() {
+        assert!(logsaw(dir, &["init"]).status.success());
+        write(
+            dir,
+            "sources/app.toml",
+            "source_type = \"logfile\"\n\n[config]\nfile_pattern = \"logs/app.log\"\n",
+        );
+        write(dir, "logs/app.log", "started\n");
+    }
+    let justfile = fs::read_to_string(dir.path().join("justfile")).unwrap();
+    let recipe: String = justfile
+        .lines()
+        .skip_while(|line| !line.starts_with("run_with_codex "))
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("    "))
+        .map(|line| format!("{}\n", line.strip_prefix("    ").unwrap_or(line)))
+        .collect();
+    let recipe = recipe
+        .replace("{{quote(max_rounds)}}", "1")
+        .replace("{{quote(max_new_filters)}}", "200");
+    assert!(
+        recipe.contains("codex exec") && !recipe.contains("{{"),
+        "{recipe}"
+    );
+    let bin = dir.path().join("bin");
+    write(dir, "bin/recipe", &recipe);
+    let stub = format!("#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\n{codex}\n");
+    write(dir, "bin/codex", &stub);
+    fs::set_permissions(bin.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}:{}",
+        bin.display(),
+        Path::new(env!("CARGO_BIN_EXE_logsaw"))
+            .parent()
+            .unwrap()
+            .display(),
+        std::env::var("PATH").unwrap()
+    );
+    let output = Command::new("bash")
+        .arg(bin.join("recipe"))
+        .env("PATH", path)
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    (output.status.success(), stdout)
+}
+
+#[cfg(unix)]
+#[test]
+fn run_with_codex_shows_alert_from_first_line_of_report() {
+    const ALERT: &str = "  SECURITY ALERT: Codex reported a finding that you have to act on.\n  \
+        Read:\n    reports/alert-2026-12-21.md\n";
+    const NO_ALERT: &str = "No alert: Codex reported nothing that you have to act on in:\n    \
+        reports/alert-2026-12-21.md\n";
+    const UNCLEAR: &str = "WARNING: Codex did not say whether there is an alert in:\n    \
+        reports/alert-2026-12-21.md\n";
+    const NO_REPORT: &str = "WARNING: Codex wrote no report in this run.\n";
+    for (codex, shown) in [
+        (
+            "printf '# ALERT\\nA finding\\n' >alert-2026-12-21.md",
+            ALERT,
+        ),
+        // Only the first line counts: the rest can quote log content
+        (
+            "printf '# No alert\\n# ALERT\\n' >alert-2026-12-21.md",
+            NO_ALERT,
+        ),
+        (
+            "printf '# Review\\n# No alert\\n' >alert-2026-12-21.md",
+            UNCLEAR,
+        ),
+        (
+            "printf '# No alert, as usual\\n' >alert-2026-12-21.md",
+            UNCLEAR,
+        ),
+        // Not the name of a report
+        ("printf '# ALERT\\n' >alert-today.md", NO_REPORT),
+        ("ln -s ../logs/app.log alert-2026-12-21.md", NO_REPORT),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let (success, stdout) = run_with_codex(&dir, codex);
+        assert!(success, "{codex}: {stdout}");
+        for other in [ALERT, NO_ALERT, UNCLEAR, NO_REPORT] {
+            assert_eq!(stdout.contains(other), other == shown, "{codex}: {stdout}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn run_with_codex_shows_alerts_of_this_run_even_when_it_fails() {
+    let dir = TempDir::new().unwrap();
+    let (success, stdout) =
+        run_with_codex(&dir, "printf '# ALERT\\n' >alert-2026-12-20.md\nexit 1");
+    assert!(!success, "{stdout}");
+    assert!(stdout.contains("SECURITY ALERT"), "{stdout}");
+    assert!(
+        stdout.contains("    reports/alert-2026-12-20.md\n"),
+        "{stdout}"
+    );
+
+    // The alert of the earlier run is not shown again
+    let (success, stdout) = run_with_codex(&dir, "printf '# No alert\\n' >alert-2026-12-21.md");
+    assert!(success, "{stdout}");
+    assert!(!stdout.contains("ALERT"), "{stdout}");
+    assert!(stdout.contains("No alert: "), "{stdout}");
+    let (_, stdout) = run_with_codex(&dir, "true");
+    assert!(
+        stdout.contains("Codex wrote no report in this run"),
+        "{stdout}"
+    );
+
+    // A report that changes is shown again
+    let (_, stdout) = run_with_codex(&dir, "echo More >>alert-2026-12-20.md");
+    assert!(stdout.contains("SECURITY ALERT"), "{stdout}");
+}
+
 /// Runs logsaw with a fake `journalctl`, a shell script with the given body, first on `PATH`.
 #[cfg(unix)]
 fn logsaw_with_journalctl(dir: &TempDir, script: &str) -> Output {

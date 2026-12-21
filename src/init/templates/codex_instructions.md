@@ -29,9 +29,10 @@ backlog that is too large to read, such as the history of a new host, is only fo
 filters: the human marks it once you report that they are done.
 
 Report findings in `reports/alert-YYYY-MM-DD.md`, with today's date: what happened, the events
-that show it, and what to do, short enough to read in a few minutes. Also say there what you did
-not review and whether the filters are done. Earlier reports show what the human has been told
-already.
+that show it, and what to do, short enough to read in a few minutes. Its first line is `# ALERT`
+if it holds a finding and `# No alert` if not, which is how the human is warned. Also say there
+what you did not review and whether the filters are done. Earlier reports show what the human
+has been told already.
 
 The next session starts without your memory: keep what it needs in `reports/ai_notes/`.
 

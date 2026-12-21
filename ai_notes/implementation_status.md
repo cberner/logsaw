@@ -163,7 +163,22 @@ Notes on how far the implementation of `docs/design.md` has got. Update this as 
   and creates it with `create_new` instead of writing through a link that Codex left there.
   Resuming one session (`codex exec resume`) was not used: its flags have not been checked
   against the Codex source, and new sessions do not run out of context.
-* `codex_instructions.md` is short on purpose (about 440 words). The human asked for that in
+* `run_with_codex` ends by saying whether there is an alert; the human asked for red bold
+  letters (December 2026). The instructions tell Codex to begin a report with `# ALERT` or
+  `# No alert`. The recipe compares the first line of each report that is new or has changed
+  since the start, and prints fixed text only: reports are written from untrusted log content.
+  Report names are taken from a fixed pattern, and links are skipped. Decisions to keep:
+  * It runs in an EXIT trap, so that a later round that fails does not lose an alert.
+  * Changed reports are found with `cksum`, not by modification time, which cannot tell a
+    quick run from the start.
+  * It fails safe: only an exact `# No alert` is shown as no alert. A run without a report and
+    a report with another first line end with a warning.
+  * The exit status does not change, since `just` would report an alert as a failed recipe.
+  * What the reports say at the end counts, also if an earlier round said something else.
+  * `tests/cli.rs` runs the recipe with bash and a fake `codex`, so the tests do not need
+    `just`. The colors were checked on a pseudo-terminal with `just` 1.59. Not tested: bash
+    3.2 (macOS) and the real Codex.
+* `codex_instructions.md` is short on purpose (about 460 words). The human asked for that in
   December 2026: Codex runs a strong reasoning model, so the instructions give it the goal, what
   the human counts as a finding (from `docs/codex_helper.md`), the facts that it cannot discover,
   and a few hard constraints. They do not prescribe a method. Do not grow them back into a list

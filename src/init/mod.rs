@@ -166,6 +166,15 @@ mod tests {
         assert!(justfile.contains("\nmark:\n"), "{justfile}");
         let model = format!("codex exec \\\n            --model {CODEX_MODEL} \\\n");
         assert!(justfile.contains(&model), "{justfile}");
+        // The justfile reads the line that the instructions tell Codex to begin a report with
+        let instructions = fs::read_to_string(dir.path().join("codex_instructions.md")).unwrap();
+        for line in ["# ALERT", "# No alert"] {
+            assert!(
+                instructions.contains(&format!("`{line}`")),
+                "{instructions}"
+            );
+            assert!(justfile.contains(&format!("'{line}'")), "{justfile}");
+        }
         // Not a git repository
         assert_eq!(gitignore(&dir), "target\n");
     }
